@@ -1,0 +1,37 @@
+# Ollama runs on the host (with the GPU). Both containers use the host network, so
+# they reach Ollama at 127.0.0.1:11434 without changing Ollama's settings (Linux only).
+services:
+  rag:
+    build: .
+    network_mode: host
+    command: uvicorn server:app --app-dir src --host 127.0.0.1 --port 8000
+    environment:
+      - OLLAMA_HOST=http://127.0.0.1:11434
+      - PYTHONPATH=/app/src
+    volumes:
+      - ./:/app                    # code, data/ and db/ from this folder
+    restart: unless-stopped
+
+  webui:
+    image: ghcr.io/open-webui/open-webui:main
+    network_mode: host
+    environment:
+      - HOST=127.0.0.1
+      - PORT=8080
+      - OPENAI_API_BASE_URL=http://127.0.0.1:8000/v1
+      - OPENAI_API_KEY=local
+      - ENABLE_OLLAMA_API=false    # only our two RAG models in the dropdown
+      - WEBUI_AUTH=false           # single user, no login (works on a fresh install only)
+      - AIOHTTP_CLIENT_TIMEOUT=1800
+      - ENABLE_TITLE_GENERATION=false
+      - ENABLE_TAGS_GENERATION=false
+      - ENABLE_FOLLOW_UP_GENERATION=false
+      - ENABLE_AUTOCOMPLETE_GENERATION=false
+    volumes:
+      - open-webui:/app/backend/data
+    depends_on:
+      - rag
+    restart: unless-stopped
+
+volumes:
+  open-webui:
