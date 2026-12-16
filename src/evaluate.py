@@ -3,6 +3,7 @@
     python evaluate.py --mode rag --out results_rag.csv  # RAG only
     python evaluate.py --mode no_rag                     # baseline only
     python evaluate.py --no-think                        # override THINK_FINAL
+    python evaluate.py --refs both                       # references: cwe (default), cve, both
 Writes every answer to the --out CSV (default results.csv)."""
 import argparse, csv, json, re
 from rag import analyze
@@ -13,6 +14,7 @@ ap.add_argument("--out", default="results.csv")
 ap.add_argument("--labels", default="tests/labels.json")
 ap.add_argument("--think", dest="think", action="store_true")
 ap.add_argument("--no-think", dest="think", action="store_false")
+ap.add_argument("--refs", choices=["cwe", "cve", "both"], default=None)
 ap.set_defaults(think=None)
 args = ap.parse_args()
 
@@ -28,11 +30,11 @@ def cwe_hit(answer, cwes):
 
 for use_rag in MODES:
     mode = "rag" if use_rag else "no_rag"
-    tp = fp = tn = fn = unparsed = cwe_ok = n_vuln = 0
+    tp = fp = tn = fn = unparsed = cwe_ok = n_vuln = cve_ok = n_cve = 0
 
     for item in labels:
         code = open(f"tests/{item['file']}", encoding="utf-8").read()
-        answer, _ = analyze(code, use_rag=use_rag, think=args.think)
+        answer, _ = analyze(code, use_rag=use_rag, think=args.think, refs=args.refs)
 
         m = re.search(r"VERDICT:\s*\**\s*(VULNERABLE|SAFE)", answer, re.I)
         pred = m.group(1).upper() if m else None
@@ -40,6 +42,11 @@ for use_rag in MODES:
         cwes = item.get("cwe", [])
         cwes = [cwes] if isinstance(cwes, str) else cwes
         hit = bool(truth and cwe_hit(answer, cwes))
+        want_cve = item.get("cve", [])
+        want_cve = [want_cve] if isinstance(want_cve, str) else want_cve
+        cve_hit = bool(truth and want_cve and any(c.upper() in answer.upper() for c in want_cve))
+        n_cve += bool(truth and want_cve)
+        cve_ok += cve_hit
 
         if pred is None:
             unparsed += 1
@@ -55,18 +62,20 @@ for use_rag in MODES:
         cwe_ok += hit
 
         rows.append({"mode": mode, "file": item["file"], "truth_vulnerable": truth,
-                     "predicted": pred, "cwe_found": hit, "answer": answer})
+                     "predicted": pred, "cwe_found": hit, "cve_found": cve_hit,
+                     "answer": answer})
         print(f"{mode:7} {item['file']:28} -> {pred}  cwe_ok={hit}", flush=True)
 
     total = len(labels)
     line = (f"[{mode}] accuracy {tp + tn}/{total} | TP {tp} FP {fp} TN {tn} FN {fn} "
-            f"| unparsed {unparsed} | correct CWE {cwe_ok}/{n_vuln}")
+            f"| unparsed {unparsed} | correct CWE {cwe_ok}/{n_vuln}"
+            + (f" | named CVE {cve_ok}/{n_cve}" if n_cve else ""))
     summary.append(line)
     print("\n" + line + "\n")
 
 with open(args.out, "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=["mode", "file", "truth_vulnerable",
-                                      "predicted", "cwe_found", "answer"])
+                                      "predicted", "cwe_found", "cve_found", "answer"])
     w.writeheader()
     w.writerows(rows)
 

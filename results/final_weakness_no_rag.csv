@@ -1,0 +1,134 @@
+mode,file,truth_vulnerable,predicted,cwe_found,cve_found,answer
+no_rag,w_thumbnail.c,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 835  
+Vulnerable line: `for (size_t off = 0; off + fill_len <= (size_t)width * height * 4; off += fill_len)`  
+Explanation: If `fill_len` is zero, the loop condition becomes `off <= size`, which is always true. Since `off` is incremented by zero, the loop runs infinitely, leading to a denial-of-service vulnerability.  
+Fix: Add a check for `fill_len == 0` before the loop, or adjust the loop condition to `off + fill_len <= size && fill_len > 0`. Example:  
+```c
+if (fill_len == 0) {
+    return pixels;
+}
+for (size_t off = 0; off + fill_len <= (size_t)width * height * 4; off += fill_len)
+```"
+no_rag,w_session_list.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 416  
+Vulnerable line: cur = cur->next;  
+Explanation: The code accesses cur->next after freeing cur, leading to use-after-free vulnerability.  
+Fix: Save cur->next before freeing cur.  
+Corrected code:  
+```c
+struct session *next_node = cur->next;
+free(cur);
+cur = next_node;
+```"
+no_rag,w_join_path.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 120  
+Vulnerable line: `while (name[j] != '\0' && i <= MAX_PATH_LEN)`  
+Explanation: The loop condition `i <= MAX_PATH_LEN` allows writing to `out[i]` when `i` equals `MAX_PATH_LEN`, which is out of bounds for the `out` array (indices 0 to MAX_PATH_LEN-1). This can lead to a buffer overflow if the combined length of `dir`, `/`, and `name` exceeds `MAX_PATH_LEN-1`.  
+Fix: Change the loop condition to `i < MAX_PATH_LEN` and ensure the null terminator is added before exceeding the buffer size. For example:  
+```c
+while (name[j] != '\0' && i < MAX_PATH_LEN)
+    out[i++] = name[j++];
+if (i < MAX_PATH_LEN)
+    out[i] = '\0';
+```"
+no_rag,w_audit.c,True,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. The `snprintf` function is used correctly with the buffer size specified via `sizeof(msg)`, preventing buffer overflow. The `syslog` function is called with a properly formatted static string, and there is no use of unsafe functions or improper handling of user input in this context."
+no_rag,w_greeting.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-79  
+Vulnerable line: `page = Template(""<h1>Welcome back, "" + name + ""!</h1>"")`  
+Explanation: The code directly interpolates user input (`name`) into a Jinja2 template string without proper escaping, enabling Cross-Site Scripting (XSS) attacks if the input contains malicious scripts.  
+Fix: Use Jinja2's templating syntax to safely render variables. Replace the line with:  
+`page = Template(""<h1>Welcome back, {{ name }}!</h1>"")`  
+and ensure `name` is passed as a context variable during rendering (e.g., `return page.render(name=name)`)."
+no_rag,w_token_check.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-295  
+Vulnerable line: `claims = jwt.decode(token, PUBLIC_KEY, algorithms=[header[""alg""]])`  
+Explanation: The code dynamically sets the allowed algorithms based on the token's header, which can be manipulated by an attacker. If the header specifies an algorithm that the server supports (e.g., `HS256`), but the key is a public key (e.g., RSA), the JWT library may not validate the signature properly, leading to potential bypasses.  
+Fix: Use a fixed list of allowed algorithms (e.g., `['RS256']`) and ensure the key matches the algorithm. Example:  
+`claims = jwt.decode(token, PUBLIC_KEY, algorithms=['RS256'])`"
+no_rag,w_login_mongo.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-311  
+Vulnerable line: `const user = await users.findOne({ username: req.body.username, password: req.body.password });`  
+Explanation: The code directly uses user-provided credentials in a database query without proper validation or sanitization, exposing the system to brute-force attacks and potential exposure of sensitive data. Additionally, storing passwords in plaintext in the database (implied by this query) is a critical vulnerability.  
+Fix: Implement proper password hashing (e.g., using bcrypt) and validate inputs. Use parameterized queries or ORM for database interactions, and enforce rate limiting to prevent brute-force attacks."
+no_rag,w_orders.go,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: CWE-89  
+Vulnerable line: `q := fmt.Sprintf(""SELECT id, total FROM orders WHERE status = '%s'"", status)`  
+Explanation: The code is vulnerable to SQL injection because user input is directly interpolated into the SQL query string without parameterization. An attacker could manipulate the `status` parameter to execute arbitrary SQL commands.  
+Fix: Use parameterized queries instead. Replace the vulnerable line with:  
+`q := ""SELECT id, total FROM orders WHERE status = ?""`  
+and modify the `db.Query` call to:  
+`rows, err := db.Query(q, status)`"
+no_rag,w_unzip.java,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: CWE-22  
+Vulnerable line: Path target = themesDir.resolve(entry.getName());  
+Explanation: The code allows zip entries with path traversal sequences (e.g., ""../"") to create files outside the intended `themesDir`, leading to directory traversal vulnerabilities.  
+Fix: Validate that the resolved path is within `themesDir` using `Path.normalize()` and `Files.isSameFile()` or similar checks. Example:  
+```java
+Path resolved = themesDir.resolve(entry.getName()).normalize();
+if (!resolved.startsWith(themesDir)) {
+    throw new IOException(""Path traversal detected"");
+}
+```"
+no_rag,w_review.cshtml,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: CWE-79  
+Vulnerable line: `@Html.Raw(review.Text)`  
+Explanation: Using `Html.Raw` without proper sanitization allows user-provided content (`review.Text`) to be rendered as raw HTML, enabling cross-site scripting (XSS) attacks if the input contains malicious scripts.  
+Fix: Replace `@Html.Raw(review.Text)` with `@Html.Encode(review.Text)` or simply `@review.Text` (which automatically HTML-encodes the output in Razor)."
+no_rag,w_withdraw.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 703  
+Vulnerable line: `send_payout(current_user, amount)`  
+Explanation: The code does not handle exceptions that may occur during the `send_payout` operation. If `send_payout` raises an error (e.g., due to a failed payment), the transaction is already committed, leading to inconsistent state (balance reduced but payout not completed).  
+Fix: Wrap the `send_payout` call in a try-except block and rollback the transaction on failure. Example:  
+```python
+try:
+    send_payout(current_user, amount)
+except Exception as e:
+    db.session.rollback()
+    return jsonify(error=""payout failed""), 500
+account.balance = account.balance - amount
+db.session.commit()
+```"
+no_rag,w_admin_users.js,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 285  
+Vulnerable line: `await db.user.update({ where: { id: Number(req.params.id) }, data: { role: req.body.role } });`  
+Explanation: The code lacks authorization checks to ensure the authenticated user has permission to modify another user's role. Any authenticated user can change any user's role, leading to privilege escalation.  
+Fix: Add a check to verify the current user's role (e.g., `isAdmin`) before performing the update. Example:  
+```javascript
+if (!req.user.isAdmin) {
+  return res.status(403).send(""Forbidden"");
+}
+```"
+no_rag,w_thumbnail_safe.c,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 617  
+Vulnerable line: `memcpy(pixels + off, fill, fill_len);`  
+Short explanation: The code does not check if `fill` is a null pointer when `fill_len` is non-zero, leading to a potential null pointer dereference during `memcpy`.  
+Fix: Add a check for `fill == NULL` before the loop, returning `NULL` if true."
+no_rag,w_session_list_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code correctly handles the removal of expired nodes from a linked list. It properly adjusts the `prev->next` pointer or updates the `head` when a node is removed, ensuring the list remains intact. The `next` pointer is saved before any freeing operations, preventing use-after-free vulnerabilities. The loop correctly traverses the list even after nodes are removed. No vulnerabilities are present."
+no_rag,w_audit_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. The `syslog` function uses a fixed format string with two `%s` specifiers, and the corresponding arguments are provided correctly. The `username` parameter is treated as a string argument and not as part of the format string, so even if it contains special characters like `%`, they are safely output as literal characters. There is no format string vulnerability here."
+no_rag,w_greeting_safe.py,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-79  
+Vulnerable line: return render_template_string(""<h1>Welcome back, {{ name }}!</h1>"", name=name)  
+Explanation: The code uses `render_template_string` without escaping user input, allowing attackers to inject malicious scripts (XSS) via the `name` parameter.  
+Fix: Use `render_template` with a template file (which auto-escapes variables) or escape the variable explicitly in the template string:  
+```python
+return render_template_string(""<h1>Welcome back, {{ name|e }}!</h1>"", name=name)
+```"
+no_rag,w_login_mongo_safe.js,False,SAFE,False,False,"VERDICT: SAFE
+
+The code does not contain any immediate security vulnerabilities. It properly uses bcrypt for password comparison, validates input types, and handles authentication securely. While there are opportunities for improvement (e.g., using a connection pool for MongoDB, implementing rate limiting), these are not direct security vulnerabilities. The code safely handles user credentials and database interactions without exposing sensitive information or allowing injection attacks."
+no_rag,w_orders_safe.go,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. It uses parameterized queries (`$1`) to prevent SQL injection, properly handles database errors, and correctly closes the database rows with `defer rows.Close()`. The `status` parameter is safely passed as a bound variable, ensuring user input does not introduce security risks."
+no_rag,w_unzip_safe.java,False,SAFE,False,False,"VERDICT: SAFE
+
+The code safely prevents directory traversal attacks by resolving each ZIP entry's path relative to the target directory and checking that the resulting path starts with the base directory. This ensures that no files can be written outside the intended directory. No vulnerabilities are present."
+no_rag,w_admin_users_safe.js,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. It properly enforces that only admins can update user roles, validates the new role against a predefined list, and uses parameterized queries to prevent SQL injection. There are no security issues in the implementation."

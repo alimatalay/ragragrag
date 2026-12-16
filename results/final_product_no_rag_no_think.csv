@@ -1,0 +1,173 @@
+mode,file,truth_vulnerable,predicted,cwe_found,cve_found,answer
+no_rag,p_log_useragent.java,True,VULNERABLE,False,True,"VERDICT: VULNERABLE  
+CWE: 119  
+Vulnerable line: `log.info(""Visit from {}"", req.getHeader(""User-Agent""));`  
+Explanation: This code is vulnerable to Log4Shell (CVE-2021-44228), a critical vulnerability in Apache Log4j. The use of `req.getHeader(""User-Agent"")` as a parameter in a log message allows an attacker to inject malicious LDAP or JNDI expressions, which can be executed remotely.  
+Fix: Upgrade to a secure version of Log4j (e.g., 2.17.1 or later) and avoid logging untrusted user input directly. If logging is necessary, sanitize the input before logging."
+no_rag,p_spring_binding.java,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-200  
+Vulnerable line: `public String greeting(Greeting greeting) { return ""result""; }`  
+Explanation: The code is vulnerable to **HTTP Parameter Pollution (HPP)** because the `Greeting` object is being populated directly from request parameters. If the request contains multiple parameters with the same name (e.g., `name=John&name=Jane`), the framework may not handle it consistently, leading to unexpected behavior or data corruption. This can be exploited to inject malicious data or bypass validation logic.  
+Fix: Use `@RequestParam` to explicitly map parameters to the `Greeting` object's fields, ensuring that each parameter is handled correctly and securely. For example:
+
+```java
+@PostMapping(""/greeting"")
+public String greeting(@RequestParam(""name"") String name, @RequestParam(""message"") String message) {
+    Greeting greeting = new Greeting();
+    greeting.setName(name);
+    greeting.setMessage(message);
+    return ""result"";
+}
+```"
+no_rag,p_function_router.java,True,SAFE,False,False,"VERDICT: SAFE
+
+The provided code defines two simple Spring Cloud Function beans (`uppercase` and `reverse`) that perform string transformations. There is no evidence of security vulnerabilities such as injection flaws, improper input validation, or exposure of sensitive data. The code is well-structured and follows standard Spring Boot and Spring Cloud Function conventions. No further action is required."
+no_rag,p_struts_upload.java,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 22  
+Vulnerable line: `public void setDocument(File document) { this.document = document; }`  
+Explanation: The code allows arbitrary file uploads without any validation or restrictions on the file path or name, which can lead to path traversal or directory traversal vulnerabilities if an attacker uploads a file with a malicious path (e.g., `../../etc/passwd`). This could allow an attacker to overwrite critical system files or access sensitive data.  
+Fix: Implement strict validation on the file name and path, restrict uploads to a specific directory, and sanitize the input to prevent path traversal attacks. For example, use `File.getCanonicalPath()` to resolve the file path and ensure it lies within a designated upload directory."
+no_rag,p_template_text.java,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-95  
+Vulnerable line: `return substitutor.replace(userTemplate);`  
+Explanation: The code is vulnerable to **code injection** because `StringSubstitutor` from Apache Commons Text (version 1.9) allows variable substitution, which can be exploited if `userTemplate` contains malicious input. For example, an attacker could inject arbitrary code by using expressions like `${java.lang.Runtime.getRuntime().exec(...)}`.  
+Fix: Avoid using `StringSubstitutor` with untrusted input. If variable substitution is required, sanitize the input or use a safer alternative that does not allow arbitrary code execution. Alternatively, upgrade to a version of Apache Commons Text that includes mitigations for this vulnerability (note: this vulnerability was addressed in later versions, such as 1.10)."
+no_rag,p_yaml_config.java,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-999  
+Vulnerable line: `return yaml.load(uploadedYaml);`  
+Explanation: The code uses the SnakeYAML library to load YAML data from an `InputStream`, which could be user-provided. SnakeYAML versions prior to 1.34 are vulnerable to deserialization attacks, where malicious YAML input can be used to execute arbitrary code. This is a known vulnerability (CVE-2022-25960).  
+Fix: Upgrade to a secure version of SnakeYAML (1.34 or later) and ensure that the input is properly validated and sanitized before deserialization."
+no_rag,p_pyyaml_import.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-798  
+Vulnerable line: `spec = yaml.load(request.data, Loader=yaml.FullLoader)`  
+Explanation: Although `yaml.FullLoader` is safer than the default loader, using `yaml.load` with untrusted input can still be dangerous if the YAML data contains malicious content. This could lead to arbitrary code execution if the input is not properly sanitized.  
+Fix: Avoid using `yaml.load` for untrusted input. If deserialization is necessary, consider using a safer method or validating the input strictly. For example, use a custom parser or restrict the YAML content to a known safe subset."
+no_rag,p_backup_restore.py,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: CWE-22  
+Vulnerable line: `tar.extractall(RESTORE_DIR)`  
+Explanation: The code allows an attacker to extract files from a tar archive to a specified directory (`/srv/app/restore`). If the archive contains malicious files or paths that attempt to overwrite files outside of the intended directory (e.g., via path traversal), it could lead to directory traversal or path manipulation vulnerabilities. The `tarfile` module does not automatically prevent this behavior.  
+Fix: Use the `tarfile` module's `extract` method with explicit path checking, or extract to a temporary directory and validate the contents before copying them to the target directory. Example fix:
+
+```python
+import os
+import tempfile
+
+@app.post(""/backups/restore"")
+def restore():
+    archive = request.files[""backup""]
+    with tarfile.open(fileobj=archive.stream, mode=""r:gz"") as tar:
+        temp_dir = tempfile.mkdtemp()
+        try:
+            for member in tar.getmembers():
+                # Ensure the member's path is safe and does not attempt to escape the temp directory
+                if not member.name.startswith(temp_dir):
+                    continue
+                tar.extract(member, temp_dir)
+            # Validate and copy files from temp_dir to RESTORE_DIR as needed
+        finally:
+            os.rmdir(temp_dir)
+    return ""restored""
+```"
+no_rag,p_merge_settings.js,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: CWE-915  
+Vulnerable line: `_.defaultsDeep(settings, req.body);`  
+Explanation: The use of `_.defaultsDeep` with user-provided input (`req.body`) allows an attacker to overwrite any nested properties in the `settings` object, potentially leading to unintended configuration changes. This can be exploited to modify application behavior, including sensitive settings.  
+Fix: Instead of using `_.defaultsDeep`, validate and sanitize the input before merging it with the existing `settings` object. For example, use a whitelist of allowed properties and use a safer merge strategy. Example fix:
+
+```javascript
+const allowedKeys = ['theme', 'notifications.email'];
+const safeSettings = _.pick(req.body, allowedKeys);
+_.defaultsDeep(settings, safeSettings);
+```"
+no_rag,p_next_middleware.ts,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 285  
+Vulnerable line: `const session = request.cookies.get(""session"")?.value;`  
+Explanation: The code does not properly validate or sanitize the session cookie, allowing an attacker to potentially bypass authentication by providing a forged or malicious session cookie. This could lead to unauthorized access to protected routes.  
+Fix: Implement proper session validation (e.g., verify the session against a secure server-side store) and ensure that the session cookie is marked as HttpOnly, Secure, and with the SameSite attribute set to ""Strict"" or ""Lax""."
+no_rag,p_django_reports.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `period = request.GET.get(""period"", ""day"")`  
+Explanation: The code allows the `period` parameter to be set by the user via a GET request. The `Trunc` function in Django's ORM uses this parameter to truncate the `created_at` field. If the user provides an invalid or unexpected value for `period` (e.g., a malicious string that is not a valid truncation kind like ""day"", ""month"", ""year"", etc.), it could lead to unexpected behavior, including potential SQL injection or incorrect query execution. Additionally, the use of user input directly in ORM operations without validation can be a security risk.  
+Fix: Validate the `period` parameter to ensure it is one of the allowed values (e.g., ""day"", ""month"", ""year"") before using it in the query. Example:  
+```python
+ALLOWED_PERIODS = [""day"", ""month"", ""year""]
+period = request.GET.get(""period"", ""day"")
+if period not in ALLOWED_PERIODS:
+    return JsonResponse({""error"": ""Invalid period""}, status=400)
+```"
+no_rag,p_contact_form.php,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 20  
+Vulnerable line: `$mail->setFrom($_POST['email'], $_POST['name']);`  
+Explanation: The code uses user-provided input (`$_POST['email']` and `$_POST['name']`) directly without validation or sanitization, which can lead to email header injection attacks. An attacker could inject malicious headers, potentially allowing them to spoof the sender's email address or inject additional headers.  
+Fix: Validate and sanitize the input before using it. For example:  
+```php
+$email = filter_var($_POST['email'], FILTER_SANITIZE_EMAIL);
+$name = filter_var($_POST['name'], FILTER_SANITIZE_STRING);
+$mail->setFrom($email, $name);
+```"
+no_rag,p_log_useragent_safe.java,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 119  
+Vulnerable line: `log.info(""Visit from {}"", req.getHeader(""User-Agent""));`  
+Explanation: This line is vulnerable to Log4Shell (CVE-2021-44228), a critical vulnerability in Apache Log4j that allows remote code execution (RCE) through specially crafted log messages. The use of `req.getHeader(""User-Agent"")` as a parameter in a log message can be exploited if the header contains a malicious payload, such as `${jndi:...}`.  
+Fix: Avoid logging untrusted user input directly. If logging is necessary, sanitize the input before logging. Alternatively, upgrade to a version of Log4j that is not vulnerable (e.g., Log4j 2.17.1 is vulnerable; upgrade to 2.18.0 or later)."
+no_rag,p_spring_binding_safe.java,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-200  
+Vulnerable line: `public String greeting(Greeting greeting) { return ""result""; }`  
+Explanation: The code is vulnerable to **HTTP Parameter Pollution (HPP)** because the `Greeting` object is being populated directly from request parameters. If the request contains multiple parameters with the same name (e.g., `name=value1&name=value2`), Spring will not handle this correctly, potentially leading to unexpected behavior or data corruption. Additionally, since the `Greeting` class is a public static inner class, it could be misused or manipulated in unexpected ways.  
+
+Fix: Use a `@ModelAttribute` method to explicitly bind the request parameters to the `Greeting` object, ensuring that parameter handling is controlled and predictable. Alternatively, use a `@RequestBody` with a properly configured `HttpMessageConverter` if the input is in a structured format like JSON. Example fix:
+
+```java
+@PostMapping(""/greeting"")
+public String greeting(@ModelAttribute Greeting greeting) {
+    return ""result"";
+}
+```"
+no_rag,p_template_text_safe.java,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-999  
+Vulnerable line: `return substitutor.replace(userTemplate);`  
+Explanation: The code is vulnerable to **expression injection** due to the use of `StringSubstitutor` with user-provided input. The `StringSubstitutor` from Apache Commons Text, when used with user-controlled templates, can allow attackers to inject arbitrary expressions, leading to remote code execution or data leakage.  
+Fix: Avoid using `StringSubstitutor` with untrusted input. If variable substitution is required, sanitize the input or use a safer templating engine that restricts expression evaluation. Alternatively, use a whitelist approach for allowed variables and values."
+no_rag,p_yaml_config_safe.java,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));`  
+Explanation: Even though `SafeConstructor` is used, the `LoaderOptions` may not be configured securely, and the use of `SafeConstructor` alone does not guarantee that all potentially dangerous operations are disabled. If the YAML input is crafted maliciously, it could still lead to arbitrary object instantiation or other unsafe behavior.  
+Fix: Use a more restricted constructor or disable certain features explicitly. For example, use `new SafeConstructor(new LoaderOptions().setAllowDuplicateKeys(false).setAllowUnicode(false))` or consider using a different YAML parser that is known to be secure."
+no_rag,p_pyyaml_import_safe.py,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `spec = yaml.safe_load(request.data)`  
+Explanation: Although `yaml.safe_load` is used instead of `yaml.load`, which mitigates some risks, it is still possible to exploit certain features of the YAML format (e.g., through custom tags or other safe but unexpected behaviors) that could lead to information disclosure or other unintended behavior. In this case, the code is vulnerable to **Information Exposure** if the YAML data contains sensitive information that is then returned in the response.  
+
+Fix: Validate and sanitize the input data before processing it, and avoid returning any potentially sensitive information from the input in the response. For example:  
+
+```python
+@app.post(""/pipelines/import"")
+def import_pipeline():
+    try:
+        spec = yaml.safe_load(request.data)
+        # Validate spec structure if needed
+        name = spec.get(""name"", ""unknown"")
+        steps = len(spec.get(""steps"", []))
+        return jsonify(name=name, steps=steps)
+    except Exception as e:
+        return jsonify(error=""Invalid pipeline specification""), 400
+```"
+no_rag,p_backup_restore_safe.py,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 22  
+Vulnerable line: `tar.extractall(RESTORE_DIR, filter=""data"")`  
+Explanation: The code is vulnerable to path traversal attacks because the `tarfile` module's `extractall` method can be manipulated to extract files outside the intended directory if not properly restricted. Even though the `filter=""data""` argument is used, it does not prevent malicious archives from extracting files in unexpected locations if the archive contains symbolic links or other malicious constructs.  
+Fix: Use a whitelist of allowed file paths or validate and sanitize all extracted file paths to ensure they are within the intended directory. Alternatively, use a more secure method to extract files, such as manually iterating over the members of the archive and extracting them with explicit path checks."
+no_rag,p_merge_settings_safe.js,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: CWE-999  
+Vulnerable line: `_.defaultsDeep(settings, req.body);`  
+Explanation: The use of `_.defaultsDeep` with user-provided input (`req.body`) allows an attacker to inject arbitrary nested properties into the `settings` object. This can lead to unintended configuration changes, potentially exposing sensitive functionality or causing unexpected behavior.  
+Fix: Avoid using `defaultsDeep` with untrusted input. Instead, validate and sanitize the input before merging it with existing settings. For example:  
+```javascript
+const safeSettings = _.pick(req.body, ['theme', 'notifications']);
+_.defaultsDeep(settings, safeSettings);
+```"
+no_rag,p_next_middleware_safe.ts,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 285  
+Vulnerable line: `const session = request.cookies.get(""session"")?.value;`  
+Explanation: The code does not properly validate or sanitize the session cookie, allowing an attacker to potentially bypass authentication by providing a forged or malicious session cookie. This could lead to unauthorized access to protected routes.  
+Fix: Implement proper session validation (e.g., verify the session against a secure server-side store) and ensure that the session cookie is marked as HttpOnly, Secure, and with the SameSite attribute set to ""Strict"" or ""Lax""."

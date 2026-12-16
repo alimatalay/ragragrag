@@ -63,9 +63,13 @@ else:
 # 3. CISA KEV CVEs
 if os.path.exists("data/kev.json"):
     kev = json.load(open("data/kev.json", encoding="utf-8"))["vulnerabilities"]
-    docs = [f"{v['cveID']}: {v.get('vulnerabilityName', '')} "
-            f"({v.get('vendorProject', '')} {v.get('product', '')})\n"
-            f"{v.get('shortDescription', '')}" for v in kev]
+    docs = []
+    for v in kev:
+        cw = [c for c in v.get("cwes", []) if c.startswith("CWE-")]
+        tag = f" [{', '.join(cw)}]" if cw else ""
+        docs.append(f"{v['cveID']}{tag}: {v.get('vulnerabilityName', '')} "
+                    f"({v.get('vendorProject', '')} {v.get('product', '')})\n"
+                    f"{v.get('shortDescription', '')}")
     metas = []
     for v in kev:
         cw = [c.replace("CWE-", "") for c in v.get("cwes", []) if c.startswith("CWE-")]

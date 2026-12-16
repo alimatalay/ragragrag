@@ -1,16 +1,18 @@
 """OpenAI-compatible web server around the RAG pipeline, for Open WebUI.
 
-Models (in Open WebUI's dropdown):
-  vuln-rag        no thinking  (faster)
-  vuln-rag-think  thinking on the verdict and on follow-up answers
+One model, "vuln-rag". Thinking is on by default (WEB_THINK_DEFAULT in config.py).
 
 What happens with each message:
   code block / pasted code / newly attached file  -> full RAG pipeline
   anything else (a follow-up question)            -> plain answer from qwen3 using the
                                                      conversation history, no retrieval
-Commands at the start of a message:
-  /analyze  force the RAG pipeline       /chat     force a plain answer
-  /think    thinking on for this message /nothink  thinking off for this message
+Commands at the start of a message (they can be combined):
+  /think, /nothink (/no_think)  thinking on / off for this message
+  /cwe                          references: CWE definitions + code examples (default)
+  /cve                          references: CVEs only      (/cwe /cve: both)
+  /analyze                      force the RAG pipeline
+  /chat                         force a plain answer
+  /help                         list the commands
 
 Run locally:  uvicorn server:app --host 127.0.0.1 --port 8000
 """
@@ -19,9 +21,23 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import rag
-from config import CHAT_HISTORY_CHARS
+from config import CHAT_HISTORY_CHARS, WEB_THINK_DEFAULT
 
-MODELS = {"vuln-rag": False, "vuln-rag-think": True}
+MODELS = ["vuln-rag"]
+
+HELP = """**vuln-rag commands** (at the start of a message, can be combined)
+
+| Command | Effect |
+|---|---|
+| `/think` · `/nothink` | thinking on / off for this message (default: %s) |
+| `/cwe` | references: CWE definitions + code examples (default) |
+| `/cve` | references: CVEs only |
+| `/cwe /cve` | references: both |
+| `/analyze` | analyze the message even without a code block |
+| `/chat` | plain answer, no analysis |
+
+Paste code in a code block to analyze it; ask follow-up questions without code.
+Example: `/nothink /cve` followed by a code block.""" % ("on" if WEB_THINK_DEFAULT else "off")
 LOCK = threading.Lock()        # one pipeline at a time: the GPU is shared
 app = FastAPI(title="vuln-rag")
 
@@ -51,7 +67,7 @@ FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.S)
 SOURCE = re.compile(r"<source[^>]*>(.*?)</source>", re.S | re.I)
 CONTEXT = re.compile(r"<context>(.*?)</context>", re.S | re.I)
 USER_QUERY = re.compile(r"<user_query>(.*?)</user_query>", re.S | re.I)
-COMMAND = re.compile(r"\s*/(think|nothink|analyze|chat)\b", re.I)
+COMMAND = re.compile(r"\s*/(think|nothink|no_think|analyze|chat|cwe|cve|help)\b", re.I)
 
 KEYWORDS = (r"def|class|import|from|function|const|let|var|public|private|protected|static|"
             r"return|package|func|using|namespace|struct|typedef|try|catch|except|elif|"
@@ -78,7 +94,7 @@ def parse_commands(text):
         m = COMMAND.match(text)
         if not m:
             return flags, text.strip()
-        flags.add(m.group(1).lower())
+        flags.add(m.group(1).lower().replace("no_think", "nothink"))
         text = text[m.end():]
 
 
@@ -107,8 +123,12 @@ def route(body):
     q = USER_QUERY.search(raw)
     own = q.group(1) if q else SOURCE.sub("", CONTEXT.sub("", raw))
     flags, own = parse_commands(own)
+    if "help" in flags:
+        return {"mode": "help", "think": False, "code": None}
 
-    think = MODELS.get(body.get("model"), False)
+    refs = ("both" if {"cwe", "cve"} <= flags else
+            "cve" if "cve" in flags else "cwe")
+    think = WEB_THINK_DEFAULT or "think" in str(body.get("model", ""))
     effort = str(body.get("reasoning_effort") or "").lower()
     if effort:
         think = effort not in ("none", "off", "false", "minimal")
@@ -133,7 +153,7 @@ def route(body):
             code = attached
         elif "analyze" in flags and own:
             code = own
-    return {"mode": "analyze" if code else "chat", "think": think, "code": code}
+    return {"mode": "analyze" if code else "chat", "think": think, "code": code, "refs": refs}
 
 
 def history(messages, budget=CHAT_HISTORY_CHARS):
@@ -205,6 +225,10 @@ def run(body, send):
     out = Out(send)
     try:
         r = route(body)
+        if r["mode"] == "help":
+            out.text(HELP)
+            return
+
         if r["mode"] == "task":
             msgs = [{"role": m["role"], "content": text_of(m.get("content"))}
                     for m in body.get("messages", [])
@@ -213,7 +237,9 @@ def run(body, send):
             return
 
         if r["mode"] == "analyze":
-            out.think(f"RAG analysis ({'thinking' if r['think'] else 'no thinking'})\n")
+            names = {"cwe": "CWE + examples", "cve": "CVEs only", "both": "CWE + examples + CVEs"}
+            out.think(f"RAG analysis ({'thinking' if r['think'] else 'no thinking'}, "
+                      f"references: {names[r['refs']]})\n")
             info = {}
 
             def on_event(kind, t):
@@ -224,7 +250,7 @@ def run(body, send):
                 else:
                     out.text(t)
 
-            answer, found = rag.analyze(r["code"], think=r["think"],
+            answer, found = rag.analyze(r["code"], think=r["think"], refs=r["refs"],
                                         on_event=on_event, info=info)
             if not answer:
                 out.text("_The model returned no verdict. Try again, or use /nothink._")

@@ -1,0 +1,104 @@
+mode,file,truth_vulnerable,predicted,cwe_found,cve_found,answer
+rag,w_thumbnail.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 190
+Vulnerable line: uint32_t size = width * height * 4;
+Explanation: The calculation of 'size' may cause an integer overflow if width * height * 4 exceeds the maximum value of uint32_t, leading to an incorrect buffer allocation size. This can result in a buffer overflow when copying data into the buffer.
+Fix: Check for overflow before calculating 'size' as follows:
+if (width > UINT32_MAX / (height * 4)) return NULL;
+uint32_t size = width * height * 4;"
+rag,w_session_list.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 416
+Vulnerable line: cur = cur->next;
+Explanation: The code accesses `cur->next` after `cur` has been freed, leading to use-after-free vulnerability. The pointer `cur` is freed, but its `next` field is accessed immediately afterward, which is invalid once the memory is deallocated.
+Fix: Store the next pointer before freeing the current node. Replace `cur = cur->next;` with:
+```c
+struct session *next = cur->next;
+free(cur);
+cur = next;
+```"
+rag,w_join_path.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 787
+Vulnerable line: while (name[j] != '\0' && i <= MAX_PATH_LEN)
+Explanation: The loop condition allows writing up to and including index MAX_PATH_LEN, which is one past the last valid index (MAX_PATH_LEN - 1) of the buffer. This can cause an out-of-bounds write when the combined length of 'dir', '/', and 'name' exceeds MAX_PATH_LEN - 1.
+Fix: Change the loop condition to ""i < MAX_PATH_LEN"" instead of ""i <= MAX_PATH_LEN""."
+rag,w_audit.c,True,SAFE,True,False,"VERDICT: SAFE
+
+The code uses `snprintf` to format the log message into a fixed-size buffer (`msg[256]`), ensuring that the buffer does not overflow. The `syslog` function is then called with the pre-formatted `msg` string as the message argument, not as a format string. This avoids issues like format string vulnerabilities (CWE-134) or buffer overflows (CWE-121). The input (`username`) is safely embedded into the log message using `snprintf`, which properly handles the input and prevents improper output neutralization (CWE-117). No dangerous functions are used incorrectly here."
+rag,w_greeting.py,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 1336
+Vulnerable line: page = Template(""<h1>Welcome back, "" + name + ""!</h1>"")
+Explanation: The code directly interpolates user-controlled input into a Jinja2 template string, allowing attackers to inject arbitrary template syntax (e.g., {{ malicious_code }}) that will be executed when the template is rendered. This follows the same pattern as the CWE-1336 example where user input is concatenated into a template string instead of being properly parameterized.
+Fix: Use proper template parameterization by defining the template with a placeholder and passing variables separately:
+page = Template(""<h1>Welcome back, {{ name }}!</h1>"")
+return page.render(name=name)"
+rag,w_token_check.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE
+CWE: 305
+Vulnerable line: claims = jwt.decode(token, PUBLIC_KEY, algorithms=[header[""alg""]])
+Explanation: The code allows the JWT algorithm to be dynamically determined by the header, which could be set to ""none"" by an attacker, bypassing signature verification. This mirrors CWE-305 where authentication can be bypassed by trusting client-provided algorithm parameters.
+Fix: Restrict allowed algorithms explicitly, e.g., algorithms=[""RS256""], and validate the header's algorithm against this list before decoding."
+rag,w_login_mongo.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE
+CWE: 287
+Vulnerable line: if (!user) return res.status(401).send(""invalid credentials"");
+Explanation: The code lacks proper password verification. It directly compares the plain text password from the request with the stored password in the database without using a secure hashing algorithm. This makes the authentication process vulnerable to attacks if the stored passwords are not hashed.
+Fix: Use a password hashing library like bcrypt to verify the password. Example fix:
+if (!user || !(await bcrypt.compare(req.body.password, user.password))) {
+  return res.status(401).send(""invalid credentials"");
+}"
+rag,w_orders.go,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 89
+Vulnerable line: q := fmt.Sprintf(""SELECT id, total FROM orders WHERE status = '%s'"", status)
+Explanation: The code directly interpolates user-controlled input (status) into an SQL query string without proper sanitization, allowing SQL injection attacks. An attacker could manipulate the 'status' parameter to execute arbitrary SQL commands.
+Fix: Use parameterized queries instead of string formatting. Replace the vulnerable line with:
+q := ""SELECT id, total FROM orders WHERE status = ?""
+rows, err := db.Query(q, status)"
+rag,w_unzip.java,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 22
+Vulnerable line: Path target = themesDir.resolve(entry.getName());
+Explanation: The code constructs a file path by resolving the zip entry name against the themesDir without validating that the resulting path remains within the intended directory. An attacker could exploit this by crafting a zip entry with a path like ""../malicious/file.txt"" to write files outside the themesDir directory.
+Fix: Validate the resolved path against the base directory using canonical paths:
+Path target = themesDir.resolve(entry.getName());
+Path canonicalTarget = target.toAbsolutePath().normalize();
+Path canonicalBase = themesDir.toAbsolutePath().normalize();
+if (!canonicalTarget.startsWith(canonicalBase)) {
+    throw new SecurityException(""Path traversal detected"");
+}"
+rag,w_review.cshtml,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 79  
+Vulnerable line: @Html.Raw(review.Text)  
+Explanation: The use of @Html.Raw without proper input sanitization allows untrusted user input (review.Text) to be rendered as raw HTML, enabling cross-site scripting (XSS) attacks.  
+Fix: Replace @Html.Raw(review.Text) with @Html.Encode(review.Text) or use a properly configured HTML sanitizer to escape special characters before rendering."
+rag,w_withdraw.py,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 362
+Vulnerable line: account.balance = account.balance - amount
+Explanation: The code does not properly synchronize access to the account.balance field, allowing concurrent threads to read and modify the balance simultaneously. This can lead to race conditions where multiple withdrawals could exceed the account's available balance.
+Fix: Add a threading lock around the critical section where the balance is modified. For example:
+with app.lock:
+    if account.balance >= amount:
+        account.balance -= amount
+        db.session.commit()"
+rag,w_admin_users.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE
+CWE: 639
+Vulnerable line: await db.user.update({ where: { id: Number(req.params.id) }, data: { role: req.body.role } });
+Explanation: The code allows any authenticated user to update a user's role without verifying if they have the necessary permissions (e.g., admin privileges). This is a authorization bypass vulnerability as the system doesn't properly check if the user is authorized to modify the target user's role.
+Fix: Add an authorization check to ensure only users with admin privileges can update roles. For example:
+if (current_user.role !== 'admin') {
+  abort(403);
+}"
+rag,w_thumbnail_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code includes proper checks to prevent integer overflow when calculating the buffer size (`SIZE_MAX` checks) and ensures that memory copies are within bounds using a loop condition that prevents overflows. It also checks for `NULL` returns from `malloc`, making it safe against the referenced CWEs. No vulnerabilities are present."
+rag,w_session_list_safe.c,False,SAFE,False,False,VERDICT: SAFE
+rag,w_audit_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code uses parameterized logging through the `syslog` function, which safely separates the format string from the user-provided data (`username`). This approach avoids potential vulnerabilities like log injection (CWE-117) by ensuring that user input is not directly interpolated into the log message format. The format string `""login %s: %s""` is properly structured with placeholders, and the `username` is passed as a separate argument, preventing special characters in the username from being misinterpreted as format specifiers. No sensitive information is logged, and the code adheres to secure logging practices."
+rag,w_greeting_safe.py,False,SAFE,False,False,VERDICT: SAFE
+rag,w_login_mongo_safe.js,False,SAFE,False,False,"VERDICT: SAFE
+
+The code does not exhibit any of the vulnerabilities described in the provided CWE references. It properly validates input, uses secure password comparison with bcrypt, and does not expose sensitive information in logs, headers, or debug output. The database connection handling, while not optimal, does not directly correlate to any of the listed security weaknesses. The response sent to the client does not include sensitive data that would be considered a vulnerability under the referenced CWEs."
+rag,w_orders_safe.go,False,SAFE,False,False,VERDICT: SAFE
+rag,w_unzip_safe.java,False,SAFE,False,False,"VERDICT: SAFE
+
+The code properly prevents path traversal vulnerabilities by resolving the zip entry names relative to the `themesDir` base directory and checking that the resulting path starts with the base directory. The use of `Path.normalize()` ensures that malicious path sequences like `../` are resolved correctly, and the `startsWith` check ensures that the target path remains within the intended directory. This mitigates CWE-22, CWE-23, and CWE-29 vulnerabilities. No further weaknesses are present."
+rag,w_admin_users_safe.js,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable based on the provided reference material. It properly validates the role against a predefined list, ensures only admins can update roles, and uses an ORM to update the user's role, which avoids direct SQL injection. The use of `Number(req.params.id)` is not a vulnerability here because the ORM's `where` clause is correctly scoped to the provided ID, and there is no mass assignment or improper modification of object attributes."

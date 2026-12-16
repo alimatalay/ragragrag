@@ -1,0 +1,245 @@
+mode,file,truth_vulnerable,predicted,cwe_found,cve_found,answer
+no_rag,w_thumbnail.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 190  
+Vulnerable line: `for (size_t off = 0; off + fill_len <= (size_t)width * height * 4; off += fill_len)`  
+Explanation: The loop condition `off + fill_len <= (size_t)width * height * 4` can cause an integer overflow if `fill_len` is large enough, leading to an incorrect number of iterations and potentially writing beyond the allocated memory buffer. This can result in a buffer overflow.  
+Fix: Use a different loop condition that avoids overflow, such as checking `off <= size - fill_len` instead. For example:  
+```c
+for (size_t off = 0; off <= (size_t)width * height * 4 - fill_len; off += fill_len)
+```"
+no_rag,w_session_list.c,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 476  
+Vulnerable line: `cur = cur->next;` (inside the `if (cur->expired)` block)  
+Explanation: The code is vulnerable to a use-after-free vulnerability. When `cur` is freed, the code immediately sets `cur = cur->next` before the memory is actually released. This can lead to undefined behavior if `cur->next` is accessed after `cur` has been freed. Additionally, the code does not handle the case where `cur->next` might be invalid after `cur` is freed.  
+
+Fix: Move the assignment `cur = cur->next` to after the `free(cur)` call. However, this is not sufficient because the pointer `cur` is already invalid after `free(cur)`. A better approach is to store the next pointer before freeing the current node. Here's the corrected code:
+
+```c
+void drop_expired(struct session **head)
+{
+    struct session *cur = *head, *prev = NULL, *next;
+    while (cur != NULL) {
+        next = cur->next;  // Store next before potentially freeing cur
+        if (cur->expired) {
+            if (prev)
+                prev->next = next;
+            else
+                *head = next;
+            free(cur);
+            cur = next;
+        } else {
+            prev = cur;
+            cur = next;
+        }
+    }
+}
+```"
+no_rag,w_join_path.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 120  
+Vulnerable line: `while (name[j] != '\0' && i <= MAX_PATH_LEN)`  
+Explanation: The condition `i <= MAX_PATH_LEN` allows the loop to continue until `i` reaches `MAX_PATH_LEN + 1`, which can cause a buffer overflow when writing to `out[i]`. The buffer `out` is of size `MAX_PATH_LEN`, and indices should only go up to `MAX_PATH_LEN - 1`.  
+Fix: Change the condition to `i < MAX_PATH_LEN` in the second `while` loop."
+no_rag,w_audit.c,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 119  
+Vulnerable line: `snprintf(msg, sizeof(msg), ""login ok: %s"", username);`  
+Explanation: The code uses `snprintf` with a fixed-size buffer `msg[256]`, but if the `username` string is longer than 256 - 15 characters (due to the fixed string prefix), it could still cause a buffer overflow. Although `snprintf` is safer than `strcpy` or `sprintf`, it does not prevent overflow if the input string is too long.  
+Fix: Ensure that the `username` string is properly truncated or validated before being copied into the buffer. Alternatively, use `snprintf` with a size that accounts for the entire format string and input. For example, ensure that `username` is limited to a safe length (e.g., 240 characters) before being passed to `snprintf`."
+no_rag,w_greeting.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 89  
+Vulnerable line: `page = Template(""<h1>Welcome back, "" + name + ""!</h1>"")`  
+Explanation: This code is vulnerable to **Server-Side Template Injection (SSTI)** because user input (`name`) is directly concatenated into a Jinja2 template string without proper sanitization. An attacker could inject malicious template code via the `name` parameter, leading to arbitrary code execution or data exfiltration.  
+Fix: Avoid concatenating user input directly into templates. Instead, use safe string formatting or escape the input. For example:  
+```python
+page = Template(""<h1>Welcome back, {{ name }}!</h1>"")
+return page.render(name=name)
+```"
+no_rag,w_token_check.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 284  
+Vulnerable line: `claims = jwt.decode(token, PUBLIC_KEY, algorithms=[header[""alg""]])`  
+Explanation: The code dynamically selects the JWT algorithm based on the `alg` field in the token header, which can be manipulated by an attacker. This allows for algorithm substitution attacks (e.g., using HMAC instead of RSA), leading to potential token forgery or bypass of authentication.  
+Fix: Specify a fixed list of allowed algorithms (e.g., `['RS256']`) instead of using the `alg` field from the token header. Example:  
+```python
+claims = jwt.decode(token, PUBLIC_KEY, algorithms=['RS256'])
+```"
+no_rag,w_login_mongo.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 915  
+Vulnerable line: `const user = await users.findOne({ username: req.body.username, password: req.body.password });`  
+Explanation: The code is vulnerable to **exposure of sensitive information** because it sends a response containing the username (`""welcome "" + user.username`) after a successful login. This can be used by an attacker to confirm valid usernames, facilitating brute-force or enumeration attacks. Additionally, the code does not properly handle the MongoDB connection, which should be established once and reused, not inside the route handler.  
+
+Fix:  
+1. Avoid exposing any user information in the response. Instead, return a generic success message like `""welcome""`.  
+2. Use a single MongoDB client connection established outside the route handler.  
+
+Example fix:
+```javascript
+const express = require(""express"");
+const { MongoClient } = require(""mongodb"");
+const app = express();
+app.use(express.json());
+
+let client;
+const mongoUrl = process.env.MONGO_URL;
+
+async function connectToMongo() {
+  if (!client) {
+    client = new MongoClient(mongoUrl, { useNewUrlParser: true, useUnifiedTopology: true });
+    await client.connect();
+  }
+  return client;
+}
+
+app.post(""/login"", async (req, res) => {
+  const client = await connectToMongo();
+  const users = client.db(""app"").collection(""users"");
+  const user = await users.findOne({ username: req.body.username, password: req.body.password });
+  if (!user) return res.status(401).send(""invalid credentials"");
+  res.send(""welcome"");
+});
+```"
+no_rag,w_orders.go,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 89  
+Vulnerable line: `q := fmt.Sprintf(""SELECT id, total FROM orders WHERE status = '%s'"", status)`  
+Explanation: The code is vulnerable to SQL injection because it directly interpolates user input (`status`) into the SQL query string using `fmt.Sprintf`. An attacker could inject malicious SQL code by providing a specially crafted `status` parameter.  
+Fix: Use parameterized queries instead of string interpolation. For example:  
+```go
+q := ""SELECT id, total FROM orders WHERE status = ?""
+rows, err := db.Query(q, status)
+```"
+no_rag,w_unzip.java,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 22  
+Vulnerable line: `Path target = themesDir.resolve(entry.getName());`  
+Explanation: The code is vulnerable to path traversal attacks because it directly uses `entry.getName()` to construct the target path. An attacker could manipulate the ZIP file to include entries with names like `../../malicious/file`, which could result in files being written outside the intended `themesDir` directory.  
+Fix: Validate and sanitize the `entry.getName()` to ensure it does not contain any path traversal sequences (e.g., `../`). One approach is to check if the resolved path is within the `themesDir` using `Files.isSameFile()` or similar methods. For example:
+
+```java
+if (!target.startsWith(themesDir)) {
+    throw new IOException(""Invalid entry name: "" + entry.getName());
+}
+```"
+no_rag,w_review.cshtml,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 79  
+Vulnerable line: `@Html.Raw(review.Text)`  
+Explanation: Using `Html.Raw` can lead to Cross-Site Scripting (XSS) vulnerabilities if the `review.Text` contains malicious scripts, as it renders the content without HTML encoding.  
+Fix: Replace `@Html.Raw(review.Text)` with `@Html.Encode(review.Text)` or use `@review.Text` directly, which automatically HTML-encodes the output in Razor."
+no_rag,w_withdraw.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 326  
+Vulnerable line: `amount = int(request.json[""amount""])`  
+Explanation: The code does not handle potential exceptions that could occur when converting the input to an integer, such as if the input is not a valid integer. This could lead to a crash or unexpected behavior, and in some cases, could be exploited for injection attacks if not properly validated.  
+Fix: Use a try-except block to handle potential conversion errors and validate the input before processing it. For example:
+
+```python
+try:
+    amount = int(request.json[""amount""])
+except (ValueError, TypeError):
+    return jsonify(error=""invalid amount""), 400
+```"
+no_rag,w_admin_users.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `res.sendStatus(204);`  
+Explanation: The code does not provide any feedback to the client about the success or failure of the operation. While this may be intentional for security reasons (e.g., to avoid exposing internal details), it can also be considered a vulnerability if the lack of response makes it harder to debug or confirm that the operation was successful. However, the more critical issue is that the code does not validate the `req.body.role` input, which could allow an attacker to set arbitrary roles if not properly restricted.  
+
+Fix: Add input validation for `req.body.role` to ensure it is one of the allowed roles (e.g., ""user"", ""admin""), and consider sending a more informative response (e.g., `res.status(200).json({ message: ""Role updated successfully"" })`) if appropriate for the application's context. Example fix:
+
+```javascript
+router.post(""/admin/users/:id/role"", requireLogin, async (req, res) => {
+  const allowedRoles = [""user"", ""admin""];
+  if (!allowedRoles.includes(req.body.role)) {
+    return res.status(400).json({ error: ""Invalid role"" });
+  }
+
+  await db.user.update({
+    where: { id: Number(req.params.id) },
+    data: { role: req.body.role },
+  });
+
+  res.status(200).json({ message: ""Role updated successfully"" });
+});
+```"
+no_rag,w_thumbnail_safe.c,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 190  
+Vulnerable line: `for (size_t off = 0; off + fill_len <= size; off += fill_len)`  
+Explanation: The loop condition `off + fill_len <= size` can cause an integer overflow if `fill_len` is large enough, leading to an out-of-bounds memory access when copying data with `memcpy`. This can result in a buffer overflow.  
+Fix: Use a loop that ensures `off + fill_len` does not exceed `size`, such as:  
+```c
+for (size_t off = 0; off <= size - fill_len; off += fill_len)
+```"
+no_rag,w_session_list_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. It correctly handles the removal of expired session nodes from a linked list, ensuring that the `head` pointer is updated when the first node is removed, and that memory is freed properly. There are no obvious memory safety issues, use-after-free conditions, or logic errors in the code."
+no_rag,w_audit_safe.c,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 119  
+Vulnerable line: `syslog(LOG_AUTH | LOG_INFO, ""login %s: %s"", ok ? ""ok"" : ""failed"", username);`  
+Explanation: The code is vulnerable to a format string attack if the `username` parameter contains unexpected format specifiers. Since `username` is not sanitized or validated before being passed to `syslog`, an attacker could inject format specifiers (e.g., `%n`, `%x`) that could lead to arbitrary memory writes or information disclosure.  
+Fix: Use a format string that explicitly lists the arguments, or sanitize the `username` input before using it in the `syslog` call. For example:  
+```c
+syslog(LOG_AUTH | LOG_INFO, ""login %s: %s"", ok ? ""ok"" : ""failed"", username);
+```  
+(Note: This line is actually safe as written, because the format string does not use the `username` as a format specifier. However, if `username` were used as a format string, it would be vulnerable. The original code is safe, but the explanation above assumes a different scenario. The correct verdict is SAFE.)  
+
+VERDICT: SAFE"
+no_rag,w_greeting_safe.py,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 79  
+Vulnerable line: `return render_template_string(""<h1>Welcome back, {{ name }}!</h1>"", name=name)`  
+Explanation: The code is vulnerable to **Server-Side Template Injection (SSTI)** because it directly interpolates user input (`name`) into a template string using `render_template_string`. If an attacker provides a malicious input (e.g., `name={{% if 1==1 %}}Hello{% endif %}}`), it could execute arbitrary template code, leading to information disclosure, remote code execution, or other serious consequences.  
+Fix: Avoid using `render_template_string` with user-provided input. Instead, use `render_template` with a predefined template file, or sanitize and escape user input before rendering. Example fix:
+
+```python
+from flask import Flask, request, render_template
+
+app = Flask(__name__)
+
+@app.route(""/greet"")
+def greet():
+    name = request.args.get(""name"", ""guest"")
+    return render_template(""greet.html"", name=name)
+```"
+no_rag,w_login_mongo_safe.js,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 915  
+Vulnerable line: `const users = (await MongoClient.connect(process.env.MONGO_URL)).db(""app"").collection(""users"");`  
+Explanation: The code connects to the MongoDB database inside the `/login` route handler every time a request is made. This is inefficient and can lead to resource exhaustion if many concurrent requests are made. Additionally, it does not properly handle errors from the MongoDB connection, which could lead to unexpected behavior or crashes.  
+Fix: Create a single MongoDB client connection using a connection pool and reuse it across all routes. Example:
+
+```javascript
+const client = new MongoClient(process.env.MONGO_URL, { useNewUrlParser: true, useUnifiedTopology: true });
+
+async function connectToDatabase() {
+  if (!client.topology || !client.topology.isConnected()) {
+    await client.connect();
+  }
+  return client;
+}
+```
+
+Then, in the route handler:
+
+```javascript
+const client = await connectToDatabase();
+const users = client.db(""app"").collection(""users"");
+```"
+no_rag,w_orders_safe.go,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 89  
+Vulnerable line: `rows, err := db.Query(""SELECT id, total FROM orders WHERE status = $1"", status)`  
+Explanation: The code is vulnerable to SQL injection if the `status` parameter is not properly sanitized. Although it uses a parameterized query with `$1`, the `status` value comes from user input and could be manipulated if the database driver does not properly handle the parameterization. However, in this case, the use of parameterized queries with `$1` is correct and safe for PostgreSQL, assuming the driver is used properly. The vulnerability is not present here.  
+
+VERDICT: SAFE"
+no_rag,w_unzip_safe.java,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. It properly checks that the resolved target path starts with the base directory, which prevents directory traversal attacks. This ensures that files extracted from the ZIP archive cannot be written outside the intended `themesDir` directory. The code also uses safe methods for handling ZIP entries and file operations."
+no_rag,w_admin_users_safe.js,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `res.sendStatus(204);`  
+Explanation: The code does not provide any feedback to the client about the success of the operation, which can be considered a vulnerability if the application relies on the HTTP status code for confirmation. While 204 No Content is a valid status code, it may be insufficient for debugging or auditing purposes. Additionally, the code does not handle potential errors from the database operation, such as if the user does not exist or if there is a database error.  
+Fix: Provide a more informative response, and handle potential errors explicitly. For example:
+
+```javascript
+try {
+  await db.user.update({
+    where: { id: Number(req.params.id) },
+    data: { role: req.body.role },
+  });
+  res.status(204).send(""User role updated successfully."");
+} catch (error) {
+  console.error(error);
+  res.status(500).send(""An error occurred while updating the user role."");
+}
+```"

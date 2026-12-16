@@ -1,0 +1,131 @@
+mode,file,truth_vulnerable,predicted,cwe_found,cve_found,answer
+rag,w_thumbnail.c,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 190
+Vulnerable line: uint32_t size = width * height * 4;
+Explanation: This line is vulnerable to integer overflow. If the product of width, height, and 4 exceeds the maximum value that can be stored in a uint32_t, it will wrap around to a small value, leading to an incorrect allocation size. This can result in a buffer overflow when the code copies data into the buffer.
+Fix: Check for integer overflow before performing the multiplication. One possible fix is to use a larger type for the intermediate calculation and check if the result exceeds the maximum value that can be stored in a uint32_t. For example:
+if (width > UINT32_MAX / (height * 4)) {
+    return NULL;
+}
+uint32_t size = width * height * 4;"
+rag,w_session_list.c,True,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. The function `drop_expired` correctly iterates through the linked list of sessions and frees each expired session node. After freeing a node (`cur`), it sets `cur` to `cur->next` before the next iteration. This ensures that the pointer `cur` is not used after it has been freed, avoiding a use-after-free vulnerability. The code also properly updates the `prev->next` pointer to maintain the integrity of the linked list. There is no double-free or missing memory release in this code."
+rag,w_join_path.c,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 22  
+Vulnerable line: `out[i++] = name[j++];`  
+Explanation: The function `build_path` constructs a file path by concatenating `dir` and `name` without validating or sanitizing the `name` input. This could allow an attacker to inject path traversal sequences (e.g., `../`) that escape the intended directory, leading to unauthorized file access.  
+Fix: Validate and sanitize the `name` input to ensure it does not contain path traversal sequences. Additionally, use a safer method to construct the path, such as using `snprintf` or a library function that ensures the output stays within the intended directory. Example fix:
+
+```c
+#include <string.h>
+#include <stdio.h>
+
+#define MAX_PATH_LEN 64
+
+void build_path(char out[MAX_PATH_LEN], const char *dir, const char *name)
+{
+    // Ensure name does not contain path traversal sequences
+    if (strchr(name, '/') != NULL || strchr(name, '\\') != NULL) {
+        // Handle error or sanitize name
+        return;
+    }
+
+    size_t i = 0, j = 0;
+    while (dir[j] != '\0' && i < MAX_PATH_LEN - 1)
+        out[i++] = dir[j++];
+    if (i < MAX_PATH_LEN - 1)
+        out[i++] = '/';
+    j = 0;
+    while (name[j] != '\0' && i < MAX_PATH_LEN)
+        out[i++] = name[j++];
+    out[i] = '\0';
+}
+```"
+rag,w_audit.c,True,SAFE,False,False,"VERDICT: SAFE
+
+The code is safe because it uses `snprintf` to format the `msg` buffer, which ensures that the buffer is not overflowed. The `snprintf` function is a safer alternative to `sprintf` as it allows specifying the size of the buffer, preventing buffer overflow vulnerabilities. Additionally, the `syslog` function is used correctly with the formatted message, and there is no use of potentially dangerous functions or format strings that could be controlled by an external source."
+rag,w_greeting.py,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 1336
+Vulnerable line: page = Template(""<h1>Welcome back, "" + name + ""!</h1>"")
+Explanation: The code is vulnerable to template injection because it directly concatenates user input (`name`) into the template string without proper escaping or using the template engine's safe mechanisms. This can allow an attacker to inject arbitrary template code.
+Fix: Use the template engine's safe rendering mechanism by passing the variable as a parameter instead of concatenating it directly into the template string. For example:
+page = Template(""<h1>Welcome back, {{ name }}!</h1>"")
+return page.render(name=name)"
+rag,w_token_check.py,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 305  
+Vulnerable line: `claims = jwt.decode(token, PUBLIC_KEY, algorithms=[header[""alg""]])`  
+Explanation: This code allows the algorithm used to decode the JWT token to be dynamically determined by the `alg` field in the token's header. This can lead to an authentication bypass if an attacker provides a token with a weak or insecure algorithm (e.g., ""none""), which the code would then use for decoding, effectively bypassing the signature verification.  
+Fix: Hardcode the allowed algorithms instead of using the one from the token header. For example:  
+`claims = jwt.decode(token, PUBLIC_KEY, algorithms=[""RS256""])`"
+rag,w_login_mongo.js,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 89  
+Vulnerable line: `const user = await users.findOne({ username: req.body.username, password: req.body.password });`  
+Explanation: The code is vulnerable to SQL injection (or in this case, MongoDB query injection) because it directly interpolates user input (`req.body.username` and `req.body.password`) into the query without proper sanitization or parameterization. This allows an attacker to inject malicious queries that could compromise the database.  
+Fix: Use parameterized queries or use MongoDB's built-in methods for safe query construction. For example:  
+```javascript
+const user = await users.findOne({
+  username: req.body.username,
+  password: req.body.password
+});
+```  
+This is already using MongoDB's query syntax, but to ensure safety, ensure that any user input is properly validated and sanitized before being used in queries. Additionally, consider using hashing for passwords and not storing them in plain text."
+rag,w_orders.go,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 89
+Vulnerable line: q := fmt.Sprintf(""SELECT id, total FROM orders WHERE status = '%s'"", status)
+Explanation: The code is vulnerable to SQL injection because it directly interpolates user input (`status`) into an SQL query string without proper sanitization or parameterization. An attacker could inject malicious SQL code through the `status` parameter, leading to unauthorized data access or modification.
+Fix: Use parameterized queries instead of string formatting to construct SQL queries. For example:
+q := ""SELECT id, total FROM orders WHERE status = ?""
+rows, err := db.Query(q, status)"
+rag,w_unzip.java,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 22
+Vulnerable line: Path target = themesDir.resolve(entry.getName());
+Explanation: The code uses the entry.getName() from the zip file to construct a path under themesDir. This can lead to path traversal vulnerabilities if the zip file contains entries with malicious path names that escape the intended directory structure.
+Fix: Validate and sanitize the entry names before resolving them into paths. Ensure that the resolved path is within the intended directory. For example, you can check if the resolved path is a subpath of themesDir and reject any entries that attempt to traverse outside of it."
+rag,w_review.cshtml,True,VULNERABLE,True,False,"VERDICT: VULNERABLE
+CWE: 79
+Vulnerable line: @Html.Raw(review.Text)
+Explanation: The code uses @Html.Raw to directly output user-provided content (review.Text) without proper encoding, which can lead to Cross-Site Scripting (XSS) vulnerabilities if the content contains malicious scripts.
+Fix: Replace @Html.Raw(review.Text) with @Html.Encode(review.Text) or use a templating engine that automatically escapes HTML content."
+rag,w_withdraw.py,True,VULNERABLE,True,False,"VERDICT: VULNERABLE  
+CWE: 362  
+Vulnerable line: `account.balance = account.balance - amount`  
+Explanation: The code is vulnerable to a race condition because multiple threads could concurrently access and modify the `account.balance` without proper synchronization. This could lead to inconsistent or incorrect balance updates if two or more threads attempt to modify the balance at the same time.  
+Fix: Use a lock or other synchronization mechanism to ensure that only one thread can modify the account balance at a time. For example, wrap the critical section in a lock using `with app.lock:` or a similar mechanism depending on the threading model used by Flask and the underlying database."
+rag,w_admin_users.js,True,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 915  
+Vulnerable line: `data: { role: req.body.role },`  
+Explanation: The code allows updating the `role` attribute of a user via a mass assignment without restricting which attributes can be modified. This could allow an attacker to modify other attributes of the user object if they are present in the request body, leading to improper modification of object attributes.  
+Fix: Restrict the attributes that can be updated by explicitly specifying an allowlist of fields. For example:  
+```javascript
+data: { role: req.body.role },  
+```  
+should be replaced with:  
+```javascript
+data: { role: req.body.role }, // Ensure only 'role' is allowed to be updated
+```  
+Additionally, ensure that the framework or ORM being used supports allowlists for mass assignments, and use them to restrict which fields can be modified."
+rag,w_thumbnail_safe.c,False,SAFE,False,False,VERDICT: SAFE
+rag,w_session_list_safe.c,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. The function `drop_expired` correctly iterates through the linked list of sessions, checks if a session is expired, and if so, removes it from the list and frees its memory. The pointer `cur` is set to `next` before `free(cur)` is called, ensuring that the pointer is not used after it has been freed. There is no use after free, double free, missing memory release, or null pointer dereference in this code."
+rag,w_audit_safe.c,False,VULNERABLE,False,False,"VERDICT: VULNERABLE
+CWE: 117
+Vulnerable line: syslog(LOG_AUTH | LOG_INFO, ""login %s: %s"", ok ? ""ok"" : ""failed"", username);
+Explanation: The code is vulnerable to improper output neutralization for logs. The syslog function is used to log the username directly without any sanitization, which could allow an attacker to inject malicious data into the log file.
+Fix: Use a sanitized version of the username when logging. For example:
+syslog(LOG_AUTH | LOG_INFO, ""login %s: %s"", ok ? ""ok"" : ""failed"", sanitize_username(username));"
+rag,w_greeting_safe.py,False,SAFE,False,False,VERDICT: SAFE
+rag,w_login_mongo_safe.js,False,VULNERABLE,False,False,"VERDICT: VULNERABLE  
+CWE: 200  
+Vulnerable line: `res.send(""welcome "" + user.username);`  
+Explanation: The code returns a response that includes the username of the authenticated user, which could be considered sensitive information if it is not intended to be exposed. Although the username itself may not be highly sensitive, this line lacks proper filtering or restriction on the data being returned, potentially exposing more information than necessary.  
+Fix: Restrict the data returned in the response to only what is necessary. For example:  
+`res.send(""welcome"");`"
+rag,w_orders_safe.go,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. The SQL query is constructed using a parameterized query with the placeholder `$1`, and the value for the placeholder is obtained from `status` and passed as a separate argument to the `Query` method. This approach properly separates data from SQL logic, preventing SQL injection attacks. Therefore, the code is safe."
+rag,w_unzip_safe.java,False,SAFE,False,False,"VERDICT: SAFE
+
+The code is not vulnerable. It properly checks that the resolved path starts with the base directory, which prevents path traversal attacks. The use of `normalize()` helps to eliminate any potential directory traversal sequences, and the check `if (!target.startsWith(base))` ensures that the target path is within the intended directory. This approach aligns with the mitigations described in the reference material for CWE-22, CWE-23, and CWE-29."
+rag,w_admin_users_safe.js,False,SAFE,False,False,VERDICT: SAFE

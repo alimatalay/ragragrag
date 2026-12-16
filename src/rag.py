@@ -12,7 +12,7 @@ Set RAG_DEBUG=1 to print the search queries.
 import os, re
 import ollama, chromadb
 from config import (EMB_MODEL, LLM_MODEL, DB_PATH, LLM_OPTIONS, THINK_OPTIONS,
-                    TOP_K, MULTI_GUESS, THINK_FINAL)
+                    TOP_K, REFS, DEFAULT_REFS, MULTI_GUESS, THINK_FINAL)
 
 DEBUG = bool(os.environ.get("RAG_DEBUG"))
 EXAMPLES_EXTRA = 2          # examples may exceed TOP_K by this much when merging queries
@@ -41,7 +41,7 @@ def embed(texts):
     out = []
     for i in range(0, len(texts), 32):
         out += ollama.embed(model=EMB_MODEL, input=texts[i:i + 32],
-                            keep_alive="30m")["embeddings"]
+                            keep_alive="30m", options={"num_gpu": 0})["embeddings"]
     return out
 
 
@@ -97,25 +97,26 @@ def _interleave(result, k, linked, collect_cwe):
     return docs
 
 
-def retrieve(queries):
+def retrieve(queries, top_k=None):
     """Search every collection with every query, then add the CWE definitions
-    of the retrieved examples."""
+    of the retrieved examples. top_k: chunks per collection (default TOP_K)."""
     if isinstance(queries, str):
         queries = [queries]
+    top_k = TOP_K if top_k is None else top_k
     embs = embed(queries)
     existing = {getattr(c, "name", c) for c in client.list_collections()}
     found, linked = {}, []
-    for name, k in TOP_K.items():
+    for name, k in top_k.items():
         if name not in existing or k == 0:
             continue
         r = client.get_collection(name).query(query_embeddings=embs, n_results=k)
         docs = _interleave(r, k, linked, collect_cwe=(name == "examples"))
         found[name] = docs[:k + EXAMPLES_EXTRA] if name == "examples" else docs[:k + 1]
-    if "cwe" in existing:
+    if "cwe" in existing and linked:
         col = client.get_collection("cwe")
         defs = [d[:1200] for c in linked[:4] for d in col.get(ids=[f"cwe-{c}"])["documents"]]
         found["cwe"] = (defs + [d for d in found.get("cwe", []) if d not in defs])[:5]
-    return found
+    return {n: d for n, d in found.items() if d}      # drop empty sections
 
 
 STEP1_MULTI = ("List the 3 most likely security weaknesses in this code, most "
@@ -133,12 +134,19 @@ STEP1_SINGLE = ("Name the security weakness in this code by its common name "
                 "weakness' and what the code does.\n\n")
 
 
-def analyze(code, use_rag=True, think=None, on_event=None, info=None):
+CVE_NOTE = ("The reference material lists real vulnerabilities (CVEs) found in other "
+            "products; use one only if the same mechanism appears in this code. ")
+
+
+def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None):
     """Return (answer, retrieved_chunks). use_rag=False is the baseline.
-    think=None uses THINK_FINAL. on_event(kind, text) receives progress:
+    think=None uses THINK_FINAL. refs: 'cwe', 'cve' or 'both' (default DEFAULT_REFS).
+    on_event(kind, text) receives progress:
     kind 'step' (progress line), 'thinking' or 'content' (streamed verdict).
     info, if a dict, is filled with the search queries."""
     think = THINK_FINAL if think is None else think
+    refs = refs or DEFAULT_REFS
+    top_k = REFS[refs]
     emit = on_event or _noop
     stream = (lambda k, t: emit(k, t)) if on_event else None
 
@@ -165,9 +173,12 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None):
             print("  -", q)
 
     # 2. retrieve matching chunks
-    emit("step", "Step 2/3: searching CWE definitions, code examples and CVEs")
-    found = retrieve(queries)
-    emit("step", "Found " + ", ".join(f"{len(d)} {TITLES.get(n, n)}" for n, d in found.items()))
+    sources = {"cwe": "CWE definitions and code examples", "cve": "CVEs",
+               "both": "CWE definitions, code examples and CVEs"}[refs]
+    emit("step", f"Step 2/3: searching {sources}")
+    found = retrieve(queries, top_k)
+    emit("step", ("Found " + ", ".join(f"{len(d)} {TITLES.get(n, n)}" for n, d in found.items()))
+         if found else "Found nothing (is the collection built?)")
     context = "\n\n".join(f"## {TITLES[n]}\n" + "\n---\n".join(d)
                           for n, d in found.items())
 
@@ -176,7 +187,8 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None):
     answer = chat("You are a code security reviewer. Use the reference material "
                   "below to judge the code. The material is only a reference: do "
                   "NOT report a weakness just because it appears there. If the "
-                  f"code is not actually vulnerable, say SAFE. {FORMAT}\n\n"
+                  "code is not actually vulnerable, say SAFE. "
+                  f"{CVE_NOTE if refs == 'cve' else ''}{FORMAT}\n\n"
                   f"Reference material:\n{context}\n\nCode:\n{code}",
                   think=think, on_token=stream)
     return answer, found
