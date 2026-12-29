@@ -12,7 +12,7 @@ Set RAG_DEBUG=1 to print the search queries.
 import os, re
 import ollama, chromadb
 from config import (EMB_MODEL, LLM_MODEL, DB_PATH, LLM_OPTIONS, THINK_OPTIONS,
-                    TOP_K, REFS, DEFAULT_REFS, MULTI_GUESS, THINK_FINAL)
+                    TOP_K, REFS, DEFAULT_REFS, STACK_REFS, MULTI_GUESS, THINK_FINAL)
 
 DEBUG = bool(os.environ.get("RAG_DEBUG"))
 EXAMPLES_EXTRA = 2          # examples may exceed TOP_K by this much when merging queries
@@ -23,6 +23,7 @@ TITLES = {
     "examples": "Similar code examples",
     "cves": "Known exploited CVEs (CISA KEV)",
     "nvd": "Related NVD CVEs",
+    "stack": "Known vulnerabilities in the code's dependencies (exact version check)",
 }
 
 FORMAT = ("Start your answer with exactly one line: 'VERDICT: VULNERABLE' or "
@@ -134,20 +135,54 @@ STEP1_SINGLE = ("Name the security weakness in this code by its common name "
                 "weakness' and what the code does.\n\n")
 
 
+STEP1_STACK = (STEP1_MULTI.rstrip() + " Then write a line 'STACK USAGE:' and below it "
+               "one line per third-party library the code uses, in this form: "
+               "'- <library>: <what the code does with it, naming the functions or "
+               "classes it calls and where their arguments come from>'. If the code "
+               "uses no third-party library, write '- none'.\n\n")
+
+
+def split_usage(desc):
+    """Split a STEP1_STACK answer into (weakness part, [(library, usage), ...])."""
+    m = re.search(r"STACK USAGE:?", desc, re.I)
+    if not m:
+        return desc, []
+    usage = []
+    for line in desc[m.end():].splitlines():
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip("*")
+        if ":" in line:
+            lib, text = line.split(":", 1)
+            lib = lib.strip(" *`")
+            if lib and lib.lower() != "none":
+                usage.append((lib, f"{lib}: {text.strip()}"))
+    return desc[:m.start()], usage
+
+
 CVE_NOTE = ("The reference material lists real vulnerabilities (CVEs) found in other "
             "products; use one only if the same mechanism appears in this code. ")
+
+STACK_NOTE = (
+    " The dependency section of the reference material was computed from exact version "
+    "data and is shown to the user separately: do not repeat it or re-check versions. If one "
+    "listed advisory clearly applies to how this code uses the library, add one line at the "
+    "end: 'Most relevant advisory: <ID> - <the function or setting it names and the line of "
+    "this code that reaches it>'. Otherwise add nothing about dependencies.")
 
 
 def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None):
     """Return (answer, retrieved_chunks). use_rag=False is the baseline.
-    think=None uses THINK_FINAL. refs: 'cwe', 'cve' or 'both' (default DEFAULT_REFS).
+    think=None uses THINK_FINAL. refs: 'cwe' (default), 'cve' (stack check),
+    'both', or 'kev' (old KEV search).
     on_event(kind, text) receives progress:
     kind 'step' (progress line), 'tick' (Step 1 token, not shown),
     'thinking' or 'content' (streamed verdict).
-    info, if a dict, is filled with the search queries."""
+    info, if a dict, is filled with the search queries and, in stack modes,
+    'stack_status' and 'stack_affected_cves'."""
     think = THINK_FINAL if think is None else think
     refs = refs or DEFAULT_REFS
     top_k = REFS[refs]
+    stack_mode = refs in STACK_REFS
+    info = {} if info is None else info
     emit = on_event or _noop
     stream = (lambda k, t: emit(k, t)) if on_event else None
 
@@ -157,40 +192,73 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None)
                     f"below is vulnerable. {FORMAT}\n\nCode:\n{code}",
                     think=think, on_token=stream), {}
 
-    # 1. suspected weaknesses in plain words (embeds better than raw code)
-    emit("step", "Step 1/3: listing the most likely weaknesses")
+    # 1. suspected weaknesses (and, in stack modes, how the code uses its libraries)
+    emit("step", "Step 1/3: listing the most likely weaknesses"
+         + (" and library usage" if stack_mode else ""))
     tick = (lambda k, t: emit("tick", t)) if on_event else None   # lets a caller cancel mid-step
+    usage = []
     if MULTI_GUESS:
-        desc = chat(STEP1_MULTI + code, on_token=tick)
-        queries = parse_guesses(desc)
+        desc = chat((STEP1_STACK if stack_mode else STEP1_MULTI) + code, on_token=tick)
+        weak_part, usage = split_usage(desc) if stack_mode else (desc, [])
+        queries = parse_guesses(weak_part)
     else:
         desc = chat(STEP1_SINGLE + code, on_token=tick)
         queries = [desc]
-    if info is not None:
-        info["queries"] = queries
+    info["queries"] = queries
+    info["usage"] = usage
     emit("step", "Suspects:\n" + "\n".join(f"    - {q}" for q in queries))
+    if usage:
+        emit("step", "Library usage:\n" + "\n".join(f"    - {u}" for _, u in usage))
     if DEBUG:
         print("SEARCH QUERIES:")
         for q in queries:
             print("  -", q)
 
-    # 2. retrieve matching chunks
-    sources = {"cwe": "CWE definitions and code examples", "cve": "CVEs",
-               "both": "CWE definitions, code examples and CVEs"}[refs]
-    emit("step", f"Step 2/3: searching {sources}")
-    found = retrieve(queries, top_k)
-    emit("step", ("Found " + ", ".join(f"{len(d)} {TITLES.get(n, n)}" for n, d in found.items()))
-         if found else "Found nothing (is the collection built?)")
+    # 2. retrieve: CWE knowledge by meaning, dependency advisories by exact match
+    found = {}
+    if any(top_k.values()):
+        sources = {"cwe": "CWE definitions and code examples", "both": "CWE definitions and code examples",
+                   "kev": "CVEs (CISA KEV)"}.get(refs, "references")
+        emit("step", f"Step 2/3: searching {sources}")
+        found = retrieve(queries, top_k)
+        emit("step", ("Found " + ", ".join(f"{len(d)} {TITLES.get(n, n)}" for n, d in found.items()))
+             if found else "Found nothing (is the collection built?)")
+    stack = None
+    if stack_mode:
+        import advisories
+        emit("step", "Stack check: reading dependencies and matching versions")
+        stack = advisories.check_stack(code, usage)
+        info["stack_status"] = stack["status"]
+        info["stack_affected_cves"] = stack["affected_cves"]
+        info["stack_packages"] = [{k: v for k, v in p.items() if k != "advisories"}
+                                  for p in stack["packages"]]
+        emit("step", "Dependencies: " + (", ".join(
+            f"{p['name']} {p['version'] or '?'} -> {p['status']}" for p in stack["packages"])
+            or "none detected") + f" | stack status: {stack['status']}")
+        if stack["status"] == "UNAVAILABLE":
+            emit("step", "The advisories collection is not built yet (see README).")
+        if stack["facts"]:
+            found["stack"] = stack["facts"]
     context = "\n\n".join(f"## {TITLES[n]}\n" + "\n---\n".join(d)
                           for n, d in found.items())
 
-    # 3. final verdict grounded in the retrieved knowledge
+    # 3. final answer. The stack section is computed and printed as is (no LLM).
+    if refs == "cve":
+        emit("step", "Writing the dependency report (computed, no model call)")
+        answer = advisories.stack_block(stack)
+        emit("content", answer)
+        return answer, found
     emit("step", "Step 3/3: writing the verdict" + (" (thinking)" if think else ""))
-    answer = chat("You are a code security reviewer. Use the reference material "
-                  "below to judge the code. The material is only a reference: do "
-                  "NOT report a weakness just because it appears there. If the "
-                  "code is not actually vulnerable, say SAFE. "
-                  f"{CVE_NOTE if refs == 'cve' else ''}{FORMAT}\n\n"
-                  f"Reference material:\n{context}\n\nCode:\n{code}",
-                  think=think, on_token=stream)
+    stack_note = STACK_NOTE if stack is not None and stack["facts"] else ""
+    prompt = ("You are a code security reviewer. Use the reference material "
+              "below to judge the code. The material is only a reference: do "
+              "NOT report a weakness just because it appears there. If the "
+              "code is not actually vulnerable, say SAFE. "
+              f"{CVE_NOTE if refs == 'kev' else ''}{FORMAT}{stack_note}\n\n"
+              f"Reference material:\n{context}\n\nCode:\n{code}")
+    answer = chat(prompt, think=think, on_token=stream)
+    if stack is not None:
+        block = "\n\n" + advisories.stack_block(stack)
+        emit("content", block)
+        answer += block
     return answer, found

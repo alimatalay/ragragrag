@@ -4,3 +4,4 @@ venv/
 results/
 __pycache__/
 *.pyc
+data/advisory-database/

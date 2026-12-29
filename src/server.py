@@ -9,7 +9,8 @@ What happens with each message:
 Commands at the start of a message (they can be combined):
   /think, /nothink (/no_think)  thinking on / off for this message
   /cwe                          references: CWE definitions + code examples (default)
-  /cve                          references: CVEs only      (/cwe /cve: both)
+  /cve                          dependency check: known vulnerabilities in the libraries
+                                and versions the code uses       (/cwe /cve: both)
   /analyze                      force the RAG pipeline
   /chat                         force a plain answer
   /help                         list the commands
@@ -31,8 +32,8 @@ HELP = """**vuln-rag commands** (at the start of a message, can be combined)
 |---|---|
 | `/think` · `/nothink` | thinking on / off for this message (default: %s) |
 | `/cwe` | references: CWE definitions + code examples (default) |
-| `/cve` | references: CVEs only |
-| `/cwe /cve` | references: both |
+| `/cve` | dependency check: known vulnerabilities in the libraries and versions the code uses |
+| `/cwe /cve` | both: the code itself and its dependencies |
 | `/analyze` | analyze the message even without a code block |
 | `/chat` | plain answer, no analysis |
 
@@ -243,7 +244,8 @@ def run(body, send, check=lambda: None):
             return
 
         if r["mode"] == "analyze":
-            names = {"cwe": "CWE + examples", "cve": "CVEs only", "both": "CWE + examples + CVEs"}
+            names = {"cwe": "CWE + examples", "cve": "dependency check",
+                     "both": "CWE + examples + dependency check", "kev": "KEV CVEs"}
             out.think(f"RAG analysis ({'thinking' if r['think'] else 'no thinking'}, "
                       f"references: {names[r['refs']]})\n")
             info = {}

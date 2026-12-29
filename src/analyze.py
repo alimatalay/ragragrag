@@ -13,7 +13,7 @@ ap.add_argument("--no-rag", action="store_true")
 ap.add_argument("--think", dest="think", action="store_true")
 ap.add_argument("--no-think", dest="think", action="store_false")
 ap.add_argument("--show-context", action="store_true")
-ap.add_argument("--refs", choices=["cwe", "cve", "both"], default=None)
+ap.add_argument("--refs", choices=["cwe", "cve", "both", "kev"], default=None)
 ap.set_defaults(think=None)
 a = ap.parse_args()
 

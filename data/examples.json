@@ -3242,5 +3242,29 @@
     "bad": "app.run(debug=True)",
     "good": "@app.errorhandler(500)\ndef err(e): return render_template(\"500.html\"), 500\napp.run(debug=False)",
     "source": "owasp_A06-A10"
+  },
+  {
+    "cwe": "22",
+    "lang": "python",
+    "explain": "Archive extraction with tarfile extractall() and no filter: a member named ../x, an absolute path or a link writes outside the target folder (tar slip). extractall(dest, filter='data') rejects such members, so that call is safe (Python 3.12+, and the 3.8-3.11 security releases)",
+    "bad": "with tarfile.open(fileobj=upload, mode=\"r:gz\") as tar:\n    tar.extractall(dest)",
+    "good": "with tarfile.open(fileobj=upload, mode=\"r:gz\") as tar:\n    tar.extractall(dest, filter=\"data\")  # rejects ../, absolute paths, links leaving dest, device files",
+    "source": "added_after_tests"
+  },
+  {
+    "cwe": "22",
+    "lang": "python",
+    "explain": "Tar extraction on an old Python without extraction filters: check that each member's resolved path stays inside the target folder and reject links and devices before extracting",
+    "bad": "tar.extractall(dest)",
+    "good": "base = os.path.realpath(dest)\nfor m in tar.getmembers():\n    target = os.path.realpath(os.path.join(base, m.name))\n    if os.path.commonpath([base, target]) != base or m.issym() or m.islnk() or m.isdev():\n        raise ValueError(\"unsafe archive member: \" + m.name)\ntar.extractall(dest)",
+    "source": "added_after_tests"
+  },
+  {
+    "cwe": "22",
+    "lang": "python",
+    "explain": "Zip extraction: zipfile extract()/extractall() already strip absolute paths and '..' parts from member names, so they are not path traversal; writing members yourself with open(os.path.join(dest, info.filename)) is (zip slip)",
+    "bad": "for info in zf.infolist():\n    with open(os.path.join(dest, info.filename), \"wb\") as f:\n        f.write(zf.read(info))",
+    "good": "zf.extractall(dest)  # member names are sanitized by zipfile",
+    "source": "added_after_tests"
   }
 ]

@@ -12,15 +12,23 @@ THINK_OPTIONS = {"num_ctx": 12288, "temperature": 0.6}          # used when thin
 # Which set is used is chosen per message in the web UI (/cwe, /cve) or with --refs.
 REFS = {
     "cwe":  {"cwe": 2, "examples": 3, "cves": 0},   # default: CWE definitions + code examples
-    "cve":  {"cwe": 0, "examples": 0, "cves": 2},   # /cve: CVE entries only
-    "both": {"cwe": 2, "examples": 3, "cves": 2},   # /cwe /cve: everything
+    "cve":  {"cwe": 0, "examples": 0, "cves": 0},   # /cve: dependency (stack) check only
+    "both": {"cwe": 2, "examples": 3, "cves": 0},   # /cwe /cve: code check + stack check
+    "kev":  {"cwe": 0, "examples": 0, "cves": 2},   # old CVE-only mode (KEV search), for comparison
 }
+STACK_REFS = {"cve", "both"}      # reference modes that run the stack check
 DEFAULT_REFS = "cwe"
 TOP_K = REFS[DEFAULT_REFS]
 
 MULTI_GUESS = True        # Step 1 lists 3 suspected weaknesses, each searched separately
 THINK_FINAL = True        # analyze.py / evaluate.py: thinking on the final verdict
 WEB_THINK_DEFAULT = True  # web UI: thinking on unless the message says /nothink
+
+# Stack check (version-aware advisories, see advisories.py)
+ADVISORY_DIR = os.environ.get("ADVISORY_DIR", "data/advisory-database/advisories/github-reviewed")
+STACK_ECOSYSTEMS = ["PyPI", "npm", "Maven", "Packagist"]
+STACK_PER_PACKAGE = 4     # advisories shown per package
+STACK_MAX = 6             # advisories shown in total
 
 # web server: how much conversation history (characters) a follow-up answer may use
 CHAT_HISTORY_CHARS = 20000
