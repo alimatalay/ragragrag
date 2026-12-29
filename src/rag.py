@@ -41,7 +41,7 @@ def embed(texts):
     out = []
     for i in range(0, len(texts), 32):
         out += ollama.embed(model=EMB_MODEL, input=texts[i:i + 32],
-                            keep_alive="30m", options={"num_gpu": 0})["embeddings"]
+                            keep_alive="30m")["embeddings"]
     return out
 
 
@@ -142,7 +142,8 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None)
     """Return (answer, retrieved_chunks). use_rag=False is the baseline.
     think=None uses THINK_FINAL. refs: 'cwe', 'cve' or 'both' (default DEFAULT_REFS).
     on_event(kind, text) receives progress:
-    kind 'step' (progress line), 'thinking' or 'content' (streamed verdict).
+    kind 'step' (progress line), 'tick' (Step 1 token, not shown),
+    'thinking' or 'content' (streamed verdict).
     info, if a dict, is filled with the search queries."""
     think = THINK_FINAL if think is None else think
     refs = refs or DEFAULT_REFS
@@ -158,11 +159,12 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None)
 
     # 1. suspected weaknesses in plain words (embeds better than raw code)
     emit("step", "Step 1/3: listing the most likely weaknesses")
+    tick = (lambda k, t: emit("tick", t)) if on_event else None   # lets a caller cancel mid-step
     if MULTI_GUESS:
-        desc = chat(STEP1_MULTI + code)
+        desc = chat(STEP1_MULTI + code, on_token=tick)
         queries = parse_guesses(desc)
     else:
-        desc = chat(STEP1_SINGLE + code)
+        desc = chat(STEP1_SINGLE + code, on_token=tick)
         queries = [desc]
     if info is not None:
         info["queries"] = queries

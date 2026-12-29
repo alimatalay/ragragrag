@@ -193,12 +193,17 @@ def references(info, found):
     return "\n".join(parts)
 
 
+class Cancelled(Exception):
+    """The client closed the connection (Stop button): abandon the request."""
+
+
 class Out:
     """Writes the answer: progress and model reasoning inside <think>...</think>
     (Open WebUI shows it as a collapsible block), then the visible answer."""
 
-    def __init__(self, send):
-        self.send, self.open, self.wrote_text = send, False, False
+    def __init__(self, send, check=lambda: None):
+        self.send, self.check = send, check
+        self.open, self.wrote_text = False, False
 
     def think(self, t):
         if not self.open:
@@ -220,9 +225,10 @@ class Out:
             self.open = False
 
 
-def run(body, send):
-    """Handle one request; everything the user sees goes through send()."""
-    out = Out(send)
+def run(body, send, check=lambda: None):
+    """Handle one request; everything the user sees goes through send().
+    check() raises Cancelled when the client has gone away."""
+    out = Out(send, check)
     try:
         r = route(body)
         if r["mode"] == "help":
@@ -243,7 +249,9 @@ def run(body, send):
             info = {}
 
             def on_event(kind, t):
-                if kind == "step":
+                if kind == "tick":
+                    out.check()
+                elif kind == "step":
                     out.think(f"- {t}\n")
                 elif kind == "thinking":
                     out.think(t)
@@ -258,16 +266,23 @@ def run(body, send):
             return
 
         # follow-up chat: no retrieval, the conversation is the context
-        if r["think"]:
-            out.think("Follow-up answer (no retrieval, thinking)\n")
+        out.think("Follow-up answer (no retrieval" + (", thinking" if r["think"] else "") + ")\n")
         rag.chat(messages=history(body.get("messages", [])), think=r["think"],
                  on_token=lambda k, t: out.think(t) if k == "thinking" else out.text(t))
         if not out.wrote_text:
             out.text("_The model returned no answer. Try again, or use /nothink._")
+    except Cancelled:
+        return
     except Exception as e:  # show errors in the chat instead of a silent failure
-        out.text(f"\n\n**Error:** {type(e).__name__}: {e}")
+        try:
+            out.text(f"\n\n**Error:** {type(e).__name__}: {e}")
+        except Cancelled:
+            return
     finally:
-        out.close()
+        try:
+            out.close()
+        except Cancelled:
+            pass
 
 # ---------------------------------------------------------------- endpoints
 
@@ -289,14 +304,32 @@ async def completions(request: Request):
     model = body.get("model", "vuln-rag")
     cid, created = "chatcmpl-" + uuid.uuid4().hex[:12], int(time.time())
     loop, q = asyncio.get_running_loop(), asyncio.Queue()
+    cancel = threading.Event()           # set when the client disconnects (Stop button)
+
+    def check():
+        if cancel.is_set():
+            raise Cancelled()
 
     def send(t):
+        check()
         loop.call_soon_threadsafe(q.put_nowait, t)
 
     def worker():
         try:
-            with LOCK:
-                run(body, send)
+            if route(body)["mode"] == "help":      # no model call, no need to wait
+                run(body, send, check)
+                return
+            if not LOCK.acquire(blocking=False):   # another request is running
+                try:
+                    send("<think>\nWaiting for another request to finish...\n</think>\n\n")
+                except Cancelled:
+                    return
+                LOCK.acquire()
+            try:
+                if not cancel.is_set():            # stopped while waiting: skip it
+                    run(body, send, check)
+            finally:
+                LOCK.release()
         finally:
             loop.call_soon_threadsafe(q.put_nowait, None)
 
@@ -317,17 +350,20 @@ async def completions(request: Request):
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
 
     async def stream():
-        yield chunk({"role": "assistant", "content": ""})
-        while True:
-            try:
-                t = await asyncio.wait_for(q.get(), timeout=15)
-            except asyncio.TimeoutError:
-                yield chunk({"content": ""})       # keep-alive while the model works
-                continue
-            if t is None:
-                break
-            yield chunk({"content": t})
-        yield chunk({}, "stop")
-        yield "data: [DONE]\n\n"
+        try:
+            yield chunk({"role": "assistant", "content": ""})
+            while True:
+                try:
+                    t = await asyncio.wait_for(q.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield chunk({"content": ""})   # keep-alive while the model works
+                    continue
+                if t is None:
+                    break
+                yield chunk({"content": t})
+            yield chunk({}, "stop")
+            yield "data: [DONE]\n\n"
+        finally:
+            cancel.set()   # client gone (or done): the worker stops at its next step
 
     return StreamingResponse(stream(), media_type="text/event-stream")
