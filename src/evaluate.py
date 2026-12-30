@@ -17,7 +17,7 @@ ap.add_argument("--out", default="results.csv")
 ap.add_argument("--labels", default="tests/labels.json")
 ap.add_argument("--think", dest="think", action="store_true")
 ap.add_argument("--no-think", dest="think", action="store_false")
-ap.add_argument("--refs", choices=["cwe", "cve", "both", "kev"], default=None)
+ap.add_argument("--refs", choices=["cwe", "cve", "both"], default=None)
 ap.add_argument("--stack-only", action="store_true",
                 help="score only the stack check (computed, no LLM call)")
 ap.add_argument("--resume", action="store_true", help="skip files already in --out")

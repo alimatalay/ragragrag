@@ -46,7 +46,7 @@ FOLLOWUP_SYSTEM = (
     "You are a code security assistant. Earlier in this conversation the user's code "
     "was analyzed by a retrieval-augmented pipeline: its answer contains a VERDICT, a "
     "CWE, the vulnerable line, a fix, and the reference material it retrieved (CWE "
-    "definitions, similar code examples, CVEs). Answer the user's follow-up questions "
+    "definitions, similar code examples, dependency advisories). Answer the user's follow-up questions "
     "using the code, that analysis and its references. If you disagree with the "
     "earlier verdict, say so and explain why. Be concise.")
 
@@ -245,7 +245,7 @@ def run(body, send, check=lambda: None):
 
         if r["mode"] == "analyze":
             names = {"cwe": "CWE + examples", "cve": "dependency check",
-                     "both": "CWE + examples + dependency check", "kev": "KEV CVEs"}
+                     "both": "CWE + examples + dependency check"}
             out.think(f"RAG analysis ({'thinking' if r['think'] else 'no thinking'}, "
                       f"references: {names[r['refs']]})\n")
             info = {}

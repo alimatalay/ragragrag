@@ -1,7 +1,7 @@
-"""Embed CWE docs, code examples and CISA KEV CVEs into ChromaDB.
-    python ingest_all.py           # add / update (safe to re-run)
-    python ingest_all.py --reset   # delete the three collections first (use after
-                                   # changing examples.json or the embedding model)"""
+"""Embed CWE docs and code examples into ChromaDB (advisories: see advisories.py).
+    python src/ingest_all.py           # add / update (safe to re-run)
+    python src/ingest_all.py --reset   # delete both collections first (use after
+                                       # changing examples.json or the embedding model)"""
 import argparse, csv, json, os
 from rag import embed, client
 
@@ -11,7 +11,7 @@ args = ap.parse_args()
 
 if args.reset:
     existing = {getattr(c, "name", c) for c in client.list_collections()}
-    for name in ("cwe", "examples", "cves"):
+    for name in ("cwe", "examples", "cves"):    # "cves": the removed KEV collection
         if name in existing:
             client.delete_collection(name)
             print("deleted", name)
@@ -59,23 +59,5 @@ if os.path.exists("data/examples.json"):
         [{"cwe": e["cwe"], "lang": e["lang"]} for e in ex])
 else:
     print("skipped examples: data/examples.json not found")
-
-# 3. CISA KEV CVEs
-if os.path.exists("data/kev.json"):
-    kev = json.load(open("data/kev.json", encoding="utf-8"))["vulnerabilities"]
-    docs = []
-    for v in kev:
-        cw = [c for c in v.get("cwes", []) if c.startswith("CWE-")]
-        tag = f" [{', '.join(cw)}]" if cw else ""
-        docs.append(f"{v['cveID']}{tag}: {v.get('vulnerabilityName', '')} "
-                    f"({v.get('vendorProject', '')} {v.get('product', '')})\n"
-                    f"{v.get('shortDescription', '')}")
-    metas = []
-    for v in kev:
-        cw = [c.replace("CWE-", "") for c in v.get("cwes", []) if c.startswith("CWE-")]
-        metas.append({"cve": v["cveID"], "cwe": cw[0] if cw else ""})
-    add("cves", [v["cveID"] for v in kev], docs, docs, metas)
-else:
-    print("skipped KEV: data/kev.json not found")
 
 print("done")

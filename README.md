@@ -44,7 +44,6 @@ Put these in the `data/` folder:
 | `examples.json` | included (348 vulnerable/fixed code pairs) |
 | `cwe.csv` | https://cwe.mitre.org/data/downloads.html → "Research Concepts" (view 1000) CSV, unzip, rename to `cwe.csv` |
 | `advisory-database/` | GitHub Advisory Database, reviewed advisories only (command below) |
-| `kev.json` *(optional)* | CISA KEV catalog `known_exploited_vulnerabilities.json`, renamed. Only for the old KEV comparison mode (`--refs kev`). |
 
 Download the advisories (only the `github-reviewed` folder, about 39,000 small JSON files):
 
@@ -59,7 +58,7 @@ To update it later, run `git -C data/advisory-database pull`, then the advisory 
 ## 3. Build the knowledge database (once)
 
 ```
-# CWE definitions + code examples (+ KEV if present): a few minutes
+# CWE definitions + code examples: a few minutes
 docker compose run --rm rag python src/ingest_all.py --reset
 
 # advisories for the dependency check: the longest step, run one ecosystem at a time if you like
@@ -215,7 +214,7 @@ python src/analyze.py tests/h_report_sql.java                   # one file (thin
 python src/analyze.py tests/h_report_sql.java --no-think        # faster
 python src/analyze.py tests/h_report_sql.java --no-rag          # baseline without retrieval
 python src/analyze.py tests/h_report_sql.java --show-context    # show the retrieved chunks
-python src/analyze.py testset/p_theme_page.php --refs cve       # references: cwe (default), cve, both, kev
+python src/analyze.py testset/p_theme_page.php --refs cve       # references: cwe (default), cve, both
 
 python src/evaluate.py --labels tests/labels_holdout.json --mode both --out results/holdout.csv
 python src/evaluate.py --labels testset/labels_product.json --stack-only    # no model, seconds
@@ -226,7 +225,7 @@ python src/evaluate.py --labels testset/labels_product.json --stack-only    # no
 | Option | Meaning |
 |---|---|
 | `--mode rag / no_rag / both` | with retrieval, without it, or both |
-| `--refs cwe / cve / both / kev` | which references (as the chat commands) |
+| `--refs cwe / cve / both` | which check (as the chat commands) |
 | `--think` / `--no-think` | override `THINK_FINAL` |
 | `--stack-only` | score only the dependency check: computed, no model call |
 | `--resume` | continue a stopped run: answers are saved to the CSV as they finish |
@@ -248,7 +247,7 @@ nohup docker compose exec -T rag python src/evaluate.py --labels testset/labels_
 | Setting | Meaning |
 |---|---|
 | `LLM_MODEL`, `EMB_MODEL` | Ollama models (the embedding model must match `db/`) |
-| `REFS` | chunks retrieved per collection and per search, for each reference mode (`cwe`, `cve`, `both`, `kev`) |
+| `REFS` | chunks retrieved per collection and per search, for each mode (`cwe`, `cve`, `both`) |
 | `DEFAULT_REFS` | reference mode used without a command (`cwe`) |
 | `MULTI_GUESS` | search with the LLM's 3 suspected weaknesses instead of 1 |
 | `THINK_FINAL` | thinking on for `analyze.py` / `evaluate.py` |
@@ -282,7 +281,7 @@ All runs used `qwen3:14b` on a laptop (RTX 2060 6 GB, 16 GB RAM; the model runs 
 
 ### Earlier test sets (`tests/`)
 
-These sets were used during development: prompts, retrieval settings and examples were adjusted after looking at them.
+These sets were used during development: prompts, retrieval settings and examples were adjusted after looking at them. Some runs used a CISA KEV collection (known exploited CVEs, searched by similarity) that was **removed afterwards**: those rows come from earlier versions of the code, which are kept in the git history.
 
 **Held-out set** (`labels_holdout.json`: 20 files, 12 vulnerable / 8 safe). This was the design at the time, when the reference set still included KEV CVEs:
 
@@ -315,7 +314,7 @@ The dependency check result uses the full advisory snapshot of 2026-12-29 and ne
 
 What these runs showed:
 - **Thinking** mainly improved the vulnerable/safe decision. **Retrieval** mainly improved naming the right weakness.
-- **KEV CVEs didn't help the code verdict.** They describe products, not code patterns. That's why the old KEV-only mode was replaced by the version-aware dependency check.
+- **KEV CVEs didn't help the code verdict.** They describe products, not code patterns, and a similarity search can't tell whether a CVE applies to *your* version. That's why KEV was replaced by the version-aware dependency check and then removed.
 - **Version twins** (same code, different library version) failed in every code-check mode, because the code is identical. The dependency check tells all of them apart.
 - **Library bugs are invisible to the code check.** In `p_contact_form.php`, `setFrom($_POST['email'])` is normal use of the API; it's only dangerous because PHPMailer 5.2.17 had a bug (CVE-2016-10033). The code check guessed XSS, and the dependency check listed the right CVE with "upgrade to at least 6.5.0".
 - **Newer fixes can cause false alarms.** `p_backup_restore_safe.py` uses `tarfile.extractall(..., filter="data")`, the Python 3.12 fix for tar path traversal, and the model still called it CWE-22. As a fix, three archive-extraction examples were added to `examples.json` (`"source": "added_after_tests"`). Because they were added after seeing this failure, that file no longer counts as unseen.
@@ -367,10 +366,10 @@ The weakness bugs were confirmed by running the code: AddressSanitizer for the C
 | `src/rag.py` | the pipeline: suspects, retrieval, verdict |
 | `src/dependencies.py` | finds packages and versions in code (no LLM) |
 | `src/advisories.py` | advisory ingest, version comparison, dependency check and its output |
-| `src/ingest_all.py`, `src/add_examples.py` | build the CWE / examples (/ KEV) collections, add examples |
+| `src/ingest_all.py`, `src/add_examples.py` | build the CWE and examples collections, add examples |
 | `src/analyze.py`, `src/evaluate.py` | command-line analysis and scoring |
 | `src/config.py` | settings |
-| `data/` | `examples.json`, `cwe.csv`, `advisory-database/` (download), `kev.json` (optional) |
+| `data/` | `examples.json`, `cwe.csv`, `advisory-database/` (download) |
 | `tests/` | development test sets and their labels (results above) |
 | `testset/` | new unseen test set (see `testset/README.md`) |
 | `db/`, `results/` | built database and evaluation CSVs (not in git) |

@@ -21,8 +21,6 @@ client = chromadb.PersistentClient(path=DB_PATH)
 TITLES = {
     "cwe": "CWE definitions",
     "examples": "Similar code examples",
-    "cves": "Known exploited CVEs (CISA KEV)",
-    "nvd": "Related NVD CVEs",
     "stack": "Known vulnerabilities in the code's dependencies (exact version check)",
 }
 
@@ -158,9 +156,6 @@ def split_usage(desc):
     return desc[:m.start()], usage
 
 
-CVE_NOTE = ("The reference material lists real vulnerabilities (CVEs) found in other "
-            "products; use one only if the same mechanism appears in this code. ")
-
 STACK_NOTE = (
     " The dependency section of the reference material was computed from exact version "
     "data and is shown to the user separately: do not repeat it or re-check versions. If one "
@@ -171,8 +166,8 @@ STACK_NOTE = (
 
 def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None):
     """Return (answer, retrieved_chunks). use_rag=False is the baseline.
-    think=None uses THINK_FINAL. refs: 'cwe' (default), 'cve' (stack check),
-    'both', or 'kev' (old KEV search).
+    think=None uses THINK_FINAL. refs: 'cwe' (default), 'cve' (stack check)
+    or 'both'.
     on_event(kind, text) receives progress:
     kind 'step' (progress line), 'tick' (Step 1 token, not shown),
     'thinking' or 'content' (streamed verdict).
@@ -217,8 +212,7 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None)
     # 2. retrieve: CWE knowledge by meaning, dependency advisories by exact match
     found = {}
     if any(top_k.values()):
-        sources = {"cwe": "CWE definitions and code examples", "both": "CWE definitions and code examples",
-                   "kev": "CVEs (CISA KEV)"}.get(refs, "references")
+        sources = {"cwe": "CWE definitions and code examples", "both": "CWE definitions and code examples"}.get(refs, "references")
         emit("step", f"Step 2/3: searching {sources}")
         found = retrieve(queries, top_k)
         emit("step", ("Found " + ", ".join(f"{len(d)} {TITLES.get(n, n)}" for n, d in found.items()))
@@ -254,7 +248,7 @@ def analyze(code, use_rag=True, think=None, on_event=None, info=None, refs=None)
               "below to judge the code. The material is only a reference: do "
               "NOT report a weakness just because it appears there. If the "
               "code is not actually vulnerable, say SAFE. "
-              f"{CVE_NOTE if refs == 'kev' else ''}{FORMAT}{stack_note}\n\n"
+              f"{FORMAT}{stack_note}\n\n"
               f"Reference material:\n{context}\n\nCode:\n{code}")
     answer = chat(prompt, think=think, on_token=stream)
     if stack is not None:

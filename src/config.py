@@ -11,10 +11,9 @@ THINK_OPTIONS = {"num_ctx": 12288, "temperature": 0.6}          # used when thin
 # References: chunks retrieved per collection and per search query.
 # Which set is used is chosen per message in the web UI (/cwe, /cve) or with --refs.
 REFS = {
-    "cwe":  {"cwe": 2, "examples": 3, "cves": 0},   # default: CWE definitions + code examples
-    "cve":  {"cwe": 0, "examples": 0, "cves": 0},   # /cve: dependency (stack) check only
-    "both": {"cwe": 2, "examples": 3, "cves": 0},   # /cwe /cve: code check + stack check
-    "kev":  {"cwe": 0, "examples": 0, "cves": 2},   # old CVE-only mode (KEV search), for comparison
+    "cwe":  {"cwe": 2, "examples": 3},   # default: CWE definitions + code examples
+    "cve":  {"cwe": 0, "examples": 0},   # /cve: dependency (stack) check only, no search
+    "both": {"cwe": 2, "examples": 3},   # /cwe /cve: code check + stack check
 }
 STACK_REFS = {"cve", "both"}      # reference modes that run the stack check
 DEFAULT_REFS = "cwe"
