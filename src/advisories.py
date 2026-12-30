@@ -257,18 +257,23 @@ def check_stack(code, usage_lines=()):
         shown = (affecting if status == "AFFECTED" else cands)[:STACK_PER_PACKAGE]
 
         # lowest version that fixes every advisory affecting this version (computed, not by the LLM)
-        upgrade_to, no_fix = None, False
+        upgrade_to, no_fix = None, 0
         if d["version"] and affecting:
             key = functools.cmp_to_key(lambda a, b: compare(a, b, d["ecosystem"]))
-            needed = []
+            needed, unfixed = [], []
             for c in affecting:
                 above = [f for f in c["meta"]["fixed"].split(",")
                          if f and compare(f, d["version"], d["ecosystem"]) > 0]
                 if above:
                     needed.append(min(above, key=key))
                 else:
-                    no_fix = True
+                    unfixed.append(c)
             upgrade_to = max(needed, key=key) if needed else None
+            # an advisory without a "fixed" event can still end at last_affected (e.g. <= 3.9.19):
+            # it only counts as unfixed if it also affects the upgrade target
+            no_fix = sum(1 for c in unfixed if upgrade_to is None or is_affected(
+                upgrade_to, json.loads(c["meta"]["ranges"]),
+                json.loads(c["meta"].get("versions") or "[]"), d["ecosystem"]))
         for c in affecting:
             result["affected_cves"].update(x for x in c["meta"]["cve"].split(",") if x)
         result["packages"].append({**d, "status": status, "advisories": shown,
@@ -293,7 +298,8 @@ def check_stack(code, usage_lines=()):
                 (f"  Upgrade to at least {p['upgrade_to']} to fix all {p['n_affecting']} advisories "
                  f"affecting this version (computed)." if p.get("upgrade_to") else
                  "  No fixed version exists yet for the advisories affecting this version (computed).")
-                + (" Some advisories have no fixed version yet." if p.get("upgrade_to") and p.get("no_fix") else ""))
+                + (f" {p['no_fix']} of them {'also affects' if p['no_fix'] == 1 else 'also affect'} that version: no fixed version yet."
+                   if p.get("upgrade_to") and p.get("no_fix") else ""))
         for c in p["advisories"]:
             if shown_total >= STACK_MAX:
                 break
@@ -327,7 +333,9 @@ def stack_block(result):
         if p["status"] == "AFFECTED":
             head = (f"- **{name}: AFFECTED** by {p['n_affecting']} of {p['n_advisories']} known advisories."
                     + (f" **Upgrade to at least {p['upgrade_to']}.**" if p.get("upgrade_to") else "")
-                    + (" Some have no fixed version yet." if p.get("no_fix") else ""))
+                    + (f" {p['no_fix']} of them {'also affects' if p['no_fix'] == 1 else 'also affect'} that version (no fixed version yet)."
+                       if p.get("upgrade_to") and p.get("no_fix") else "")
+                    + (" No fixed version is listed for them." if not p.get("upgrade_to") and p.get("no_fix") else ""))
         elif p["status"] == "CHECK VERSION":
             head = (f"- **{name}: CHECK VERSION.** {p['n_advisories']} known advisories; "
                     "compare your installed version with the fixed versions below.")

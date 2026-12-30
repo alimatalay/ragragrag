@@ -1,5 +1,13 @@
 # Code Vulnerability RAG
 
+## Collaborators
+
+İsmet Alim Atalay - 23118080771
+Serhat Çakır - 23118080014
+Anton Nunez - 26118080901
+
+---
+
 A local retrieval-augmented system that checks source code for security vulnerabilities, with two checks that work together:
 
 - **Code check (`/cwe`):** is the code itself vulnerable? It retrieves related CWE definitions and vulnerable/fixed code examples, and a local LLM answers with a verdict, the weakness (CWE), the vulnerable line and a fix.
@@ -33,8 +41,6 @@ ollama pull qwen3:14b
 ollama pull qwen3-embedding:4b
 ```
 
-> Low on memory? Use `qwen3:8b` instead and set `LLM_MODEL = "qwen3:8b"` in `src/config.py`. The embedding model must stay the same as the one used to build `db/`.
-
 ## 2. Get the data
 
 Put these in the `data/` folder:
@@ -66,9 +72,6 @@ docker compose run --rm rag python src/advisories.py --ecosystem PyPI --ecosyste
 ```
 
 These embed the data through your Ollama and write the `db/` folder. The advisory ingest stores one chunk per advisory and package (PyPI 7,960, npm 8,824, Maven 8,902, Packagist 7,389; 33,075 in total for the 2026-12-29 snapshot).
-
-- Run `ingest_all.py --reset` again after changing `examples.json` or the embedding model.
-- `src/add_examples.py` adds new examples to `examples.json` and embeds only those, without a full re-ingest.
 
 > The `db/` folder is created by the container as root. To delete it later, use `sudo rm -rf db`.
 
@@ -134,42 +137,6 @@ docker compose exec rag python -c "import rag; c = rag.client; print(c.get_colle
 
 **Try it in the chat.** Pick `vuln-rag`, paste code **inside a code block**, and send:
 
-````
-```python
-import sqlite3
-
-def find_user(conn, username):
-    query = f"SELECT id, email FROM users WHERE username = '{username}'"
-    return conn.execute(query).fetchone()
-```
-````
-
-You should see:
-1. A collapsible block with the pipeline steps: the suspected weaknesses, the search, and the model's reasoning (unless `/nothink`)
-2. The answer: `VERDICT: VULNERABLE`, `CWE: 89`, the vulnerable line and a fix
-3. A collapsible **References used by the RAG** section with the retrieved material
-
-Then ask a follow-up without code, e.g. `why is this CWE-89?`. Follow-ups are answered from the conversation (code, verdict, references) without a new search.
-
-**Try the dependency check.** Send `/cve` followed by code that includes its manifest or versions, for example:
-
-````
-/cve
-```php
-<?php
-// composer.json: "phpmailer/phpmailer": "5.2.17"
-$mail = new PHPMailer();
-$mail->setFrom($_POST['email'], $_POST['name']);
-```
-````
-
-The answer is computed, with one model call only to order the list:
-```
-STACK: AFFECTED
-- Packagist phpmailer/phpmailer 5.2.17: AFFECTED by 8 of 14 known advisories. Upgrade to at least 6.5.0.
-  - GHSA-5f37-gxvh-23v6 (CVE-2016-10033, CWE-77, CWE-88, CRITICAL): Remote code execution in PHPMailer. Affected: >= 5.0.0, < 5.2.18. Fixed in 5.2.18.
-  - ...
-  - and 4 more (most relevant to this code listed first).
 ```
 
 **Commands** go at the start of a message and can be combined, e.g. `/nothink /cwe /cve`:
@@ -230,17 +197,6 @@ python src/evaluate.py --labels testset/labels_product.json --stack-only    # no
 | `--stack-only` | score only the dependency check: computed, no model call |
 | `--resume` | continue a stopped run: answers are saved to the CSV as they finish |
 | `--files a,b` | only files whose name contains `a` or `b` |
-
-Scoring rules:
-- A **CWE** counts only when the verdict is VULNERABLE and the model's own text names one of the file's accepted CWE IDs. The computed dependency list is not counted.
-- The **stack check** counts a file as correct when its target CVE is reported as affecting the version (`"stack": "affected"`) or as not affecting it (`"fixed"`).
-- `code-decided files` scores the product files where only the code can decide (`"check": "cwe"`).
-
-Test files are read from the folder of the labels file. Long runs can be started in the background:
-
-```
-nohup docker compose exec -T rag python src/evaluate.py --labels testset/labels_product.json --mode rag --refs both --no-think --resume --out results/testset_product.csv > results/log.txt 2>&1 &
-```
 
 ## Configuration (`src/config.py`)
 
@@ -332,32 +288,6 @@ What these runs showed:
 
 The weakness bugs were confirmed by running the code: AddressSanitizer for the C files, a `../../etc/passwd` request against the Go handler, and bypass inputs for the redirect check. Every vulnerable file shows the bug, and every safe twin blocks it.
 
-## Limitations
-
-- **One file at a time:** works best on single functions or short files (up to a few hundred lines). Longer code exceeds the context window, the answer reports one main weakness per analysis, and code isn't followed across files.
-- **Known weakness types:** it detects new instances of known weakness types, which most zero-days are, but not an entirely new class of weakness.
-- **Dependency check scope:**
-  - It says which advisories affect a version, not whether your code reaches the vulnerable function. For that judgment, ask a follow-up such as `/chat which of these advisories applies to my code?`.
-  - It covers only PyPI, npm, Maven and Packagist. It doesn't cover C/C++, Go, Ruby or .NET packages, or the language runtime itself (Python's `tarfile`, Node).
-  - Only dependencies written in the pasted code are checked. Transitive dependencies aren't resolved, and versions like `^4.17.0` are not exact versions.
-  - Results are as current as the advisory snapshot. Pull and re-ingest to update.
-- **Fixes:** suggested fixes aren't compiled or tested; review them before use.
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| Models not in the dropdown | Is the RAG server running (`docker ps`)? Check the connection URL (Setup B), then refresh the page. |
-| "Connection error" in the chat | `docker compose logs -f rag` shows the server's error. |
-| Server keeps restarting | Usually a syntax error after editing a file: `python3 -m py_compile src/*.py`, and check `docker compose logs rag`. |
-| `no configuration file provided` | Run `docker compose` commands inside this folder. |
-| Very slow | Normal on CPU or a small GPU. Start messages with `/nothink`, use `/cve` (one model call), or use `qwen3:8b`. |
-| `/help` or a reply waits a long time | Another analysis (or an Open WebUI background task) is running; turn the tasks off (Setup B note). |
-| Empty answer with thinking | The reasoning filled the context; try again or use `/nothink`. |
-| `STACK: UNAVAILABLE` | Build the advisories (step 2 download, step 3 ingest). |
-| `No advisory files in ...` | The advisories aren't in `data/advisory-database/advisories/github-reviewed`, or `ADVISORY_DIR` points elsewhere. |
-| Errors reading `db/` | Rebuild it: `sudo rm -rf db`, then step 3. |
-
 ## Files
 
 | Path | Contents |
@@ -373,3 +303,55 @@ The weakness bugs were confirmed by running the code: AddressSanitizer for the C
 | `tests/` | development test sets and their labels (results above) |
 | `testset/` | new unseen test set (see `testset/README.md`) |
 | `db/`, `results/` | built database and evaluation CSVs (not in git) |
+
+## Limitations
+
+- **One file at a time:** works best on single functions or short files (up to a few hundred lines). Longer code exceeds the context window, the answer reports one main weakness per analysis, and code isn't followed across files.
+- **Known weakness types:** it detects new instances of known weakness types, which most zero-days are, but not an entirely new class of weakness.
+- **Dependency check scope:**
+  - It says which advisories affect a version, not whether your code reaches the vulnerable function. For that judgment, ask a follow-up such as `/chat which of these advisories applies to my code?`.
+  - It covers only PyPI, npm, Maven and Packagist. It doesn't cover C/C++, Go, Ruby or .NET packages, or the language runtime itself (Python's `tarfile`, Node).
+  - Only dependencies written in the pasted code are checked. Transitive dependencies aren't resolved, and versions like `^4.17.0` are not exact versions.
+  - Results are as current as the advisory snapshot. Pull and re-ingest to update.
+- **Fixes:** suggested fixes aren't compiled or tested; review them before use.
+
+---
+
+## Examples
+
+### Example 1
+
+<img src="docs/images/output1.png" alt="Example 1" width="800">
+
+CVE only mode output.
+
+### Example 2
+
+<img src="docs/images/output2.png" alt="Example 2" width="800">
+
+CWE only mode output.
+
+### Example 3
+
+<img src="docs/images/output3.png" alt="Example 3" width="800">
+
+CWE + CVE mode output.
+
+### Info provided by RAG
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/images/output4.png" alt="Example 4" width="260"><br>
+      CWE definitons
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/images/output5.png" alt="Example 5" width="260"><br>
+      Code examples
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/images/output6.png" alt="Example 6" width="260"><br>
+      CVE chunks
+    </td>
+  </tr>
+</table>
